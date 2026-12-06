@@ -54,17 +54,6 @@ export function layoutForOutput(display: DisplayWithOutputs, output: number): La
     return { ...base, ...(display.outputs?.[String(output)] ?? {}) };
 }
 
-// Every output in use: 0, any output an input is assigned to, and any output
-// with a saved layout. Sorted ascending.
-export function knownOutputs(inputs: HasOutput[], display: { outputs?: OutputLayouts }): number[] {
-    const set = new Set<number>([0]);
-    for (const input of inputs) set.add(inputOutput(input));
-    for (const key of Object.keys(display.outputs ?? {})) {
-        if (/^\d+$/.test(key)) set.add(parseInt(key, 10));
-    }
-    return [...set].sort((a, b) => a - b);
-}
-
 // Parse one layout value as the config stores it. Returns null when the
 // value does not fit the key.
 export function parseLayoutValue(key: LayoutKey, value: string): Layout[LayoutKey] | null {

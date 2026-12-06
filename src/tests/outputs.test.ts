@@ -4,7 +4,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { randomUUID } from "crypto";
 import {
-    Layout, OutputLayouts, inputsForOutput, knownOutputs, layoutForOutput, outputFromSearch, parseLayoutValue,
+    Layout, OutputLayouts, inputsForOutput, layoutForOutput, outputFromSearch, parseLayoutValue,
 } from "../frontend/shared/outputs";
 import { ConfigManager } from "../util/configManager";
 
@@ -31,10 +31,6 @@ describe("caption outputs: one output (no outputs set)", () => {
             position: 0, align: 'left', size: 42, lines: 2, timeout: 5, chromaKey: 'rgba(0,0,0,0)',
         });
     });
-
-    it("only output 0 is known, so the settings output picker stays hidden", () => {
-        expect(knownOutputs(inputs, display)).toEqual([0]);
-    });
 });
 
 describe("caption outputs: two outputs", () => {
@@ -56,7 +52,6 @@ describe("caption outputs: two outputs", () => {
         const d = { ...display, outputs: { '1': { position: 1, align: 'right' as const } } };
         expect(layoutForOutput(d, 1)).toEqual({ ...layoutForOutput(display, 0), position: 1, align: 'right' });
         expect(layoutForOutput(d, 0)).toEqual(layoutForOutput(display, 0));
-        expect(knownOutputs(inputs, d)).toEqual([0, 1]);
     });
 
     it("parses layout values", () => {
