@@ -230,7 +230,7 @@ async function start() {
 
     // For development testing simulating semi-realistic captions
     if (process.argv.includes('--gibberish')) {
-        require('./util/developmentGibberish').gibberish(null, 2);
+        require('./util/developmentGibberish').gibberish(config.transcription.inputs.map((i: InputConfig) => i.id));
         engineBus.emit('state', { state: 'running', error: null });
         isStarting = false;
         return;

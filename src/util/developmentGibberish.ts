@@ -1,5 +1,5 @@
 import { Frame } from '../types/Frame';
-import ws from 'ws';
+import { captionBus } from './eventBus';
 import { LoremIpsum } from "lorem-ipsum";
 
 const lorem = new LoremIpsum({
@@ -13,7 +13,7 @@ const lorem = new LoremIpsum({
     }
 });
 
-function dispatchSentence(clients: ws[], frame: Frame, wordsLeft: string[], resolve: any) {
+function dispatchSentence(frame: Frame, wordsLeft: string[], resolve: () => void) {
     if (wordsLeft.length < 1) {
         frame.isFinal = true;
     } else {
@@ -22,17 +22,15 @@ function dispatchSentence(clients: ws[], frame: Frame, wordsLeft: string[], reso
         wordsLeft = wordsLeft.slice(1);
     }
 
-    for (let client of clients) {
-        client.send(JSON.stringify(frame));
-    }
+    captionBus.emit('frame', { ...frame });
 
     if (frame.isFinal) return resolve();
-    setTimeout(() => dispatchSentence(clients, frame, wordsLeft, resolve), Math.round((Math.random() * 1000) + 100));
+    setTimeout(() => dispatchSentence(frame, wordsLeft, resolve), Math.round((Math.random() * 1000) + 100));
 }
 
-async function startGibberishLoop(clients: ws[], i: number) {
-    await new Promise((resolve, reject) => {
-        dispatchSentence(clients, {
+async function startGibberishLoop(i: number) {
+    await new Promise<void>((resolve) => {
+        dispatchSentence({
             device: i,
             type: 'words',
             isFinal: false,
@@ -40,11 +38,12 @@ async function startGibberishLoop(clients: ws[], i: number) {
             confidence: 1
         }, lorem.generateSentences(1).replace('.', '').split(' '), resolve);
     });
-    setTimeout(() => startGibberishLoop(clients, i), Math.round((Math.random() * 10000) + 1000));
+    setTimeout(() => startGibberishLoop(i), Math.round((Math.random() * 10000) + 1000));
 }
 
-export function gibberish(clients: ws[], numDevices: number) {
-    for (let i = 0; i < numDevices; i++) {
-        startGibberishLoop(clients, i)
+// Fake caption frames for each input id, on the same bus real engines use.
+export function gibberish(deviceIds: number[]) {
+    for (const id of deviceIds) {
+        startGibberishLoop(id);
     }
 }

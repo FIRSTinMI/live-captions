@@ -1,4 +1,5 @@
 import { RtAudioApi } from "audify";
+import type { OutputLayouts } from "../frontend/shared/outputs";
 
 export interface DisplayConfig {
     position: number,
@@ -8,6 +9,9 @@ export interface DisplayConfig {
     timeout: number,
     align: 'left' | 'center' | 'right',
     hidden: boolean;
+    // Layout of outputs 1 and up, keyed by output number. Output 0 uses the
+    // fields above. Absent until a layout is saved for another output.
+    outputs?: OutputLayouts;
 }
 
 export interface ServerConfig {
@@ -55,6 +59,8 @@ export interface InputConfig {
     autoThreshold?: boolean,
     thresholdLastSet?: number,
     languages: string[];
+    // Caption output this input feeds (default 0). See frontend/shared/outputs.ts.
+    output?: number;
 }
 
 export interface JSONConfig {

@@ -129,6 +129,22 @@ export function DeviceRow({ device, physicalDevices, volumeEntry, connected, onR
                     />
                 </div>
 
+                <div className={styles.field} style={{ minWidth: 70 }}>
+                    <label>Output</label>
+                    <input
+                        type="number"
+                        min={0}
+                        max={99}
+                        value={local.output ?? 0}
+                        onChange={e => {
+                            const n = parseInt(e.target.value, 10);
+                            // 0 is the default output; leave it unset so a
+                            // single-output config stays as it was.
+                            update({ output: Number.isInteger(n) && n > 0 ? Math.min(n, 99) : undefined });
+                        }}
+                    />
+                </div>
+
                 <div className={styles.field} style={{ minWidth: 160 }}>
                     <label>Language</label>
                     <LanguageSelect

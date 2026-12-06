@@ -3,6 +3,11 @@ import { trpc } from '../shared/trpc';
 import { Frame, AppConfig, InputConfig } from '../shared/types';
 import { CaptionTrack } from './CaptionTrack';
 import { useWatchdog } from './useWatchdog';
+import { LayoutGear } from './LayoutGear';
+import { inputsForOutput, layoutForOutput, outputFromSearch } from '../shared/outputs';
+
+// Caption output this page shows (`?output=N`, default 0).
+const OUTPUT = outputFromSearch(window.location.search);
 
 function applyPositionStyles(el: HTMLElement, position: number, align: string) {
     el.style.removeProperty('bottom');
@@ -35,6 +40,9 @@ export function DisplayApp() {
     const [emptyDevices, setEmptyDevices] = useState<Set<number>>(new Set());
     const [clearingWaitForFinal, setClearingWaitForFinal] = useState(false);
     const lcRef = useRef<HTMLDivElement>(null);
+    // Input ids that feed this page's output; frames from other outputs are
+    // not this page's captions and must not feed its watchdog.
+    const outputInputIds = useRef<Set<number> | null>(null);
 
     // Apply URL param overrides to config
     const configQuery = trpc.config.get.useQuery(undefined, { staleTime: Infinity });
@@ -47,19 +55,21 @@ export function DisplayApp() {
         if (!configQuery.data) return;
         const json = configQuery.data as AppConfig;
         const params = new URLSearchParams(window.location.search);
+        const layout = layoutForOutput(json.display, OUTPUT);
 
         const merged: AppConfig = {
             ...json,
             display: {
                 ...json.display,
-                size: params.get('fontSize') ? parseInt(params.get('fontSize')!) : json.display.size,
-                lines: params.get('maxLines') ? parseInt(params.get('maxLines')!) : json.display.lines,
-                align: (params.get('align') as AppConfig['display']['align']) || json.display.align,
-                position: params.get('position') ? parseInt(params.get('position')!) : json.display.position,
-                timeout: params.get('timeout') ? parseInt(params.get('timeout')!) : json.display.timeout,
-                chromaKey: params.get('chromaKey') || json.display.chromaKey,
+                size: params.get('fontSize') ? parseInt(params.get('fontSize')!) : layout.size,
+                lines: params.get('maxLines') ? parseInt(params.get('maxLines')!) : layout.lines,
+                align: (params.get('align') as AppConfig['display']['align']) || layout.align,
+                position: params.get('position') ? parseInt(params.get('position')!) : layout.position,
+                timeout: params.get('timeout') ? parseInt(params.get('timeout')!) : layout.timeout,
+                chromaKey: params.get('chromaKey') || layout.chromaKey,
             },
         };
+        outputInputIds.current = new Set(inputsForOutput(json.transcription.inputs, OUTPUT).map(i => i.id));
 
         setConfig(merged);
         setHidden(merged.display.hidden);
@@ -77,6 +87,7 @@ export function DisplayApp() {
     trpc.captions.useSubscription(undefined, {
         onData: (frame: Frame) => {
             if (frame.text === '') return;
+            if (outputInputIds.current && !outputInputIds.current.has(frame.device)) return;
             recordFrame();
             setEmptyDevices(prev => {
                 const next = new Set(prev);
@@ -89,7 +100,7 @@ export function DisplayApp() {
 
     trpc.micStatus.useSubscription(undefined, {
         onData: (data) => {
-            if (data.devices.some(d => d.active)) recordMicActive();
+            if (data.devices.some(d => d.active && (!outputInputIds.current || outputInputIds.current.has(d.id)))) recordMicActive();
         },
     });
 
@@ -125,7 +136,7 @@ export function DisplayApp() {
     const { display, transcription } = config;
     const urlSpeakers = new URLSearchParams(window.location.search).getAll('speaker');
 
-    const activeInputs = transcription.inputs.filter(input =>
+    const activeInputs = inputsForOutput(transcription.inputs, OUTPUT).filter(input =>
         urlSpeakers.length === 0 || urlSpeakers.includes(input.id.toString())
     );
 
@@ -136,6 +147,8 @@ export function DisplayApp() {
     const hasVisibleContent = tracksWithContent.length > 0;
 
     return (
+        <>
+        <LayoutGear output={OUTPUT} layout={layoutForOutput((configQuery.data as AppConfig).display, OUTPUT)} />
         <div
             id="lc"
             ref={lcRef}
@@ -155,5 +168,6 @@ export function DisplayApp() {
                 />
             ))}
         </div>
+        </>
     );
 }
