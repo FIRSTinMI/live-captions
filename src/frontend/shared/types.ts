@@ -1,3 +1,5 @@
+import type { OutputLayouts } from './outputs';
+
 export interface Frame {
     type: 'words';
     device: number;
@@ -16,6 +18,7 @@ export interface DisplayConfig {
     timeout: number;
     align: 'left' | 'center' | 'right';
     hidden: boolean;
+    outputs?: OutputLayouts;
 }
 
 export interface ServerConfig {
@@ -36,6 +39,7 @@ export interface InputConfig {
     autoThreshold?: boolean;
     thresholdLastSet?: number;
     languages: string[];
+    output?: number;
 }
 
 export interface TranscriptionConfig {
@@ -44,6 +48,7 @@ export interface TranscriptionConfig {
     inputs: InputConfig[];
     phraseSets: string[];
     engine: 'googlev1' | 'googlev2' | 'april';
+    watchdogEnabled?: boolean;
 }
 
 export interface YouTubeCaptionsConfig {

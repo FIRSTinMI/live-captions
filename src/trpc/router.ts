@@ -12,6 +12,7 @@ import { Frame } from '../types/Frame';
 import { Context, createContext } from './context';
 import { CloudSync } from '../util/cloudSync';
 import { YouTubeCaptionPusher } from '../util/youtubeCaptionPusher';
+import { LAYOUT_KEYS } from '../frontend/shared/outputs';
 import { addBrowserInput, getInputs, overlayIn, setInputName, VmixUnreachableError } from '../util/vmixApi';
 
 const LIVE_CAPTIONS_INPUT_TITLE = 'Live Captions';
@@ -92,6 +93,19 @@ export function createAppRouter(deps: RouterDeps) {
             clear: publicProcedure
                 .mutation(() => {
                     displayCtrlBus.emit('event', { type: 'clear' });
+                }),
+            // One layout value for one caption output (output 0 = display.*).
+            setLayout: publicProcedure
+                .input(z.object({
+                    output: z.number().int().min(0).max(99),
+                    key: z.enum(LAYOUT_KEYS),
+                    value: z.string().max(200),
+                }))
+                .mutation(({ input }) => {
+                    deps.config.setLayout(input.output, input.key, input.value);
+                    deps.config.save();
+                    displayCtrlBus.emit('event', { type: 'config' });
+                    deps.cloudSync.pushConfig();
                 }),
         }),
 

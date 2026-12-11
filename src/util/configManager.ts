@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { DisplayConfig, JSONConfig, ServerConfig, TranscriptionConfig, TransformationsConfig, YouTubeCaptionsConfig } from '../types/Config';
 import { configBus } from './eventBus';
+import { LayoutKey, parseLayoutValue } from '../frontend/shared/outputs';
 
 export class ConfigManager {
     private file: string;
@@ -190,6 +191,20 @@ export class ConfigManager {
             transformations: this.transformations,
             youtubeCaptions: this.youtubeCaptions
         };
+    }
+
+    // Save one layout value for a caption output. Output 0 is the top-level
+    // display settings, exactly as display.<key> through set().
+    public setLayout(output: number, key: LayoutKey, value: string) {
+        if (output === 0) {
+            this.set(`display.${key}`, value);
+            return;
+        }
+        const parsed = parseLayoutValue(key, value);
+        if (parsed === null) throw new Error(`${key} not valid: ${value}`);
+        const outputs = this.display.outputs ?? {};
+        outputs[String(output)] = { ...(outputs[String(output)] ?? {}), [key]: parsed };
+        this.display.outputs = outputs;
     }
 
     public set(path: string, value: any) {
