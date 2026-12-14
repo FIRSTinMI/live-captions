@@ -11,11 +11,11 @@ Also includes a configurable profainity filter incase the transcription API mish
 1. Download the [latest release](https://github.com/FIRSTinMI/live-captions/releases/latest)
 2. Run the application
 3. Go to the settings page [http://localhost:3000/settings.html](http://localhost:3000/settings.html)
-4. Enter your Google API key in the server tab
-5. Create inputs for your microphones in the transcription tab
+4. Enter your Google API key in the **System** tab
+5. Create inputs for your microphones in the **Inputs** tab
 6. Click apply to restart the server with the new settings
 7. Adjust the input thresholds to suit your needs
-8. Create a browser input in vMix pointing to http://localhost:3000/ and set it as the top overlay (4)
+8. Create a browser input in vMix pointing to http://localhost:3000/ and set it as the top overlay (4). FIM AV Assistant does this step for you.
 9. ?
 10. Success
 
@@ -25,7 +25,7 @@ It's recognition is not as good as Google's but atleast it'll work consistently.
 *Currently the April engine is in beta*
 1. Make sure [python](https://apps.microsoft.com/detail/9nrwmjp3717k?hl=en-us&gl=US) is installed
 2. Open powershell and run this command `pip install april_asr websockets psutil`
-3. Select the April engine on the transcription tab of settings and click apply
+3. Select the April engine on the **System** tab of settings and click apply
 4. Wait for the software to download the model and script
 5. Win
 
@@ -34,6 +34,17 @@ It's recognition is not as good as Google's but atleast it'll work consistently.
 * Google v1 can support one language per-input. If you select multiples, it will default to the first one listed.
 * April ASR ignores the languge selection and only supports English.
 
+## Caption Outputs
+One copy of Live Captions can drive several caption pages, for example one per field at an event with two fields.
+
+* The **Output** select in the settings header picks which output the **Captions** and **Inputs** tabs show. **All** edits every output at once.
+* The pencil button next to it opens **Outputs**: rename, delete or add outputs, and copy each output's caption page URL. Output 0 is `http://localhost:3000/`, output N is `http://localhost:3000/?output=N`. Output 0 cannot be deleted; deleting another output moves its inputs to output 0.
+* Each input belongs to the output it was added under (Inputs tab, with that output selected). Only that output's page shows it. With **All** selected, the Inputs tab lists every output's inputs under the output's name.
+* An input with **Global** on (Captions tab, **All**, **Global Inputs**) shows on every output, for example an emcee mic. The switch takes effect at once, no restart.
+* Layout (position, alignment, size, lines, timeout, chroma key), Hide and Clear are per output. With **All** selected, a layout value is written to every output and Hide All, Show All and Clear All act on every page.
+* Each output has its own YouTube URL and push. A push sends its output's home inputs plus Global inputs, never another output's.
+* A display setting pushed from the cloud admin applies to every output.
+
 ## YouTube Caption Push
 Captions can be sent straight to a YouTube live broadcast as real closed captions. Viewers turn them on with the CC button, so you don't have to burn the captions into the video where they cover the field for people who don't need them.
 
@@ -41,19 +52,19 @@ Captions can be sent straight to a YouTube live broadcast as real closed caption
 
 <img width="820" alt="YouTube Studio closed caption settings" src="docs/images/youtube-studio-captions.png" />
 
-2. Open the settings page [http://localhost:3000/settings.html](http://localhost:3000/settings.html) and go to the **vMix/YouTube** tab.
+2. Open the settings page [http://localhost:3000/settings.html](http://localhost:3000/settings.html), go to the **Captions** tab and pick the output in the header.
 3. Paste the URL into **YouTube HTTP caption ingestion URL** and click out of the field to save it.
-4. Check **Enabled** under **Push captions to YouTube**.
+4. Check **Enabled** under **Push to YouTube**.
 
-<img width="560" alt="vMix/YouTube settings tab" src="docs/images/vmix-youtube-tab.png" />
+<img width="560" alt="Captions settings tab" src="docs/images/captions-tab.png" />
 
 How it works:
 * Only final transcriptions are sent, not the partial results that show on the overlay while someone is still talking.
 * Captions are batched and POSTed every 500 ms with a timestamp per line and an incrementing `seq` number, the format YouTube's HTTP caption ingestion expects.
 * If YouTube rejects a push or the internet drops, the captions are queued and retried with backoff (1 s doubling up to 30 s). The queue holds the most recent 500 lines.
-* The URL and the toggle are saved in the config, so they survive a restart.
+* The URL and the toggle are saved in the config per output, so they survive a restart.
 * The **Push status** panel on the same tab shows whether the pusher is running, the last successful push, the queue depth and the last error from YouTube.
-* Devices connected to the cloud server can have the URL and toggle set remotely from the device page in the admin panel.
+* Devices connected to the cloud server can have output 0's URL and toggle set remotely from the device page in the admin panel.
 * Twitch closed captions are not supported.
 
 ## Event stream (`/api/events`)
@@ -62,22 +73,22 @@ How it works:
 * Every message is one `data: <json>\n\n` line with a `type` field. There is no `event:` field.
 * A `: ping` comment is sent every 15 s so a dead connection is noticed.
 * Any number of clients can connect. The stream stays open across a server restart from the settings page.
-* Commands still go through tRPC (`youtubeCaptions.setUrl`, `youtubeCaptions.setEnabled`).
+* Commands still go through tRPC (`youtubeCaptions.setUrl`, `youtubeCaptions.setEnabled`). Without an `output` field they act on output 0.
 
 | `type` | Fields | Sent when |
 | --- | --- | --- |
 | `hello` | `addon: "live-captions"`, `protocol: 1`, `version`, `youtube`, `engine`, `inputs`, `config` | Once, first, on connect. Holds the full current state, so no other read is needed. `youtube` and `engine` have the fields below; `inputs` is the array from the `inputs` message. |
-| `youtube` | `enabled`, `url`, `running`, `lastPushAt`, `lastError`, `queueDepth` (same as `youtubeCaptions.pushStatus`) | The URL or enabled flag changes (settings page, tRPC or cloud sync), the pusher starts or stops, every failed push, the first good push after a failure. Plain `lastPushAt` updates are sent at most once per 5 s. |
+| `youtube` | `enabled`, `url`, `running`, `lastPushAt`, `lastError`, `queueDepth` of output 0 (same as `youtubeCaptions.pushStatus`) | The URL or enabled flag changes (settings page, tRPC or cloud sync), the pusher starts or stops, every failed push, the first good push after a failure. Plain `lastPushAt` updates are sent at most once per 5 s. |
 | `engine` | `state`: `running`, `error`, `restarting` or `stopped`; `error`: string or `null` | The server (re)starts, the engines finish starting, an engine reports an error. `stopped` means no inputs are configured. |
 | `watchdog` | `action`: `reload` or `restart`; `reason` | The caption display's watchdog fires (no captions while a mic is active). |
-| `inputs` | `inputs`: array of `{id, deviceName, speaker, hearing}` | An input's `hearing` flag flips, or the input list changes. `hearing` is true when the level was above that input's threshold in the last 10 s. A flip is only sent after it has held for 3 s. |
+| `inputs` | `inputs`: array of `{id, deviceName, speaker, hearing}`; `speaker` is the input's device and channel, e.g. `Microphone (USB) · Ch 1` | An input's `hearing` flag flips, or the input list changes. `hearing` is true when the level was above that input's threshold in the last 10 s. A flip is only sent after it has held for 3 s. |
 | `config` | `config`: the saved config, with `server.google` reduced to `{projectId, clientEmail, hasPrivateKey}` and `server.cloud` to `{connected, deviceName}` | The config is saved. |
 
 ```
 $ curl -N http://127.0.0.1:3000/api/events
-data: {"type":"hello","addon":"live-captions","protocol":1,"version":"1.10.8","youtube":{...},"engine":{"state":"running","error":null},"inputs":[{"id":1,"deviceName":"Microphone (USB)","speaker":"Host","hearing":true}],"config":{...}}
+data: {"type":"hello","addon":"live-captions","protocol":1,"version":"1.10.8","youtube":{...},"engine":{"state":"running","error":null},"inputs":[{"id":1,"deviceName":"Microphone (USB)","speaker":"Microphone (USB) · Ch 1","hearing":true}],"config":{...}}
 
-data: {"type":"inputs","inputs":[{"id":1,"deviceName":"Microphone (USB)","speaker":"Host","hearing":false}]}
+data: {"type":"inputs","inputs":[{"id":1,"deviceName":"Microphone (USB)","speaker":"Microphone (USB) · Ch 1","hearing":false}]}
 
 : ping
 ```
@@ -112,7 +123,7 @@ This will walk through the steps to setup a google cloud account for non FiM use
 <img width="1320" height="557" alt="image" src="https://github.com/user-attachments/assets/238f8660-0729-4c24-83ec-19a4d252157c" />
 
 10. Open the json file that auto-download in a text editor
-11. Copy the client_email, private key, and project_id values to the server tab of local-captions tool.  *NOTE The key names in the JSON vary slightly from the key names in the tool. Make sure you don't change the keynames, and only change the values. *
+11. Copy the client_email, private key, and project_id values to the **System** tab of the live-captions tool.  *NOTE The key names in the JSON vary slightly from the key names in the tool. Make sure you don't change the keynames, and only change the values. *
 12. Go to https://console.cloud.google.com/speech/adaptation-resources/list
 13. Add a new phraseSet containing common phrases like team names to improve the transcription
 <img width="704" height="409" alt="image" src="https://github.com/user-attachments/assets/19668624-1abd-4836-bf95-31e894f4a901" />

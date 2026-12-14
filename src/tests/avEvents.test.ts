@@ -54,7 +54,7 @@ const settle = (ms = 50) => new Promise(r => setTimeout(r, ms));
 
 beforeEach(async () => {
     clock = 1_000_000;
-    yt = { enabled: true, url: 'https://example.test/cc', running: true, lastPushAt: null, queueDepth: 0, lastError: null };
+    yt = { output: 0, enabled: true, url: 'https://example.test/cc', running: true, lastPushAt: null, queueDepth: 0, lastError: null };
     inputs = [{ id: 1, deviceName: 'Mic A', speaker: 'Host', active: false }];
     hub = new AvEventHub({
         version: '9.9.9',

@@ -1,3 +1,5 @@
+import type { OutputLayouts, OutputYouTube } from './outputs';
+
 export interface Frame {
     type: 'words';
     device: number;
@@ -16,6 +18,7 @@ export interface DisplayConfig {
     timeout: number;
     align: 'left' | 'center' | 'right';
     hidden: boolean;
+    outputs?: OutputLayouts;
 }
 
 export interface ServerConfig {
@@ -27,7 +30,6 @@ export interface InputConfig {
     id: number;
     device: number;
     deviceName?: string;
-    speaker?: string;
     channel: number;
     sampleRate: number;
     color: string;
@@ -36,6 +38,8 @@ export interface InputConfig {
     autoThreshold?: boolean;
     thresholdLastSet?: number;
     languages: string[];
+    output?: number;
+    global?: boolean;
 }
 
 export interface TranscriptionConfig {
@@ -44,11 +48,13 @@ export interface TranscriptionConfig {
     inputs: InputConfig[];
     phraseSets: string[];
     engine: 'googlev1' | 'googlev2' | 'april';
+    watchdogEnabled?: boolean;
 }
 
 export interface YouTubeCaptionsConfig {
     url: string | null;
     enabled: boolean;
+    outputs?: Record<string, OutputYouTube>;
 }
 
 export interface AppConfig {
@@ -58,9 +64,10 @@ export interface AppConfig {
     youtubeCaptions: YouTubeCaptionsConfig;
 }
 
+// output absent = every caption page.
 export type DisplayControlEvent =
-    | { type: 'clear' }
-    | { type: 'hide'; value: boolean }
+    | { type: 'clear'; output?: number }
+    | { type: 'hide'; value: boolean; output?: number }
     | { type: 'config' }
     | { type: 'reload' };
 

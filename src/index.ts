@@ -13,6 +13,7 @@ import { createAppRouter } from './trpc/router';
 import { micBus, errorBus, engineBus } from './util/eventBus';
 import { AvEventHub } from './util/avEvents';
 import { YouTubeCaptionPusher } from './util/youtubeCaptionPusher';
+import { inputLabel } from './frontend/shared/outputs';
 
 // Fallback listener so Node.js doesn't crash if no other handler is registered
 // (e.g. when cloud sync init fails and subscribeErrors() is never called)
@@ -46,7 +47,8 @@ const avEvents = new AvEventHub({
             return {
                 id: i.id,
                 deviceName: i.deviceName ?? null,
-                speaker: i.speaker ?? null,
+                // The event stream's speaker field carries the device and channel label.
+                speaker: inputLabel(i),
                 active: !!s && s.volume >= s.effectiveThreshold,
             };
         });
@@ -230,7 +232,7 @@ async function start() {
 
     // For development testing simulating semi-realistic captions
     if (process.argv.includes('--gibberish')) {
-        require('./util/developmentGibberish').gibberish(null, 2);
+        require('./util/developmentGibberish').gibberish(config.transcription.inputs.map((i: InputConfig) => i.id));
         engineBus.emit('state', { state: 'running', error: null });
         isStarting = false;
         return;

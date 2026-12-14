@@ -5,7 +5,6 @@ export type RemoteInput = {
     id: number;
     device: number;
     deviceName?: string;
-    speaker?: string;
     channel: number;
     sampleRate: number;
     color: string;
@@ -40,6 +39,12 @@ export type RemoteConfig = {
 
 export type PhysicalDevice = { id: number; name: string; inputChannels: number };
 export type VolumeEntry = { id: number; volume: number; threshold: number; state: number };
+// How an input is named: device and channel (matches the device app).
+export function inputLabel(input: Pick<RemoteInput, 'device' | 'deviceName' | 'channel'>): string {
+    const device = input.deviceName && input.deviceName.trim() ? input.deviceName.trim() : `Device ${input.device}`;
+    return `${device} · Ch ${(input.channel ?? 0) + 1}`;
+}
+
 export type CaptionEntry = { device: number; text: string; isFinal: boolean; speaker?: string; ts: number };
 
 export type RelayState = {

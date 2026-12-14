@@ -1,7 +1,26 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import path from 'path';
 import type { RequestHandler } from 'express';
-import * as sea from 'node:sea';
+
+type SeaModule = typeof import('node:sea');
+
+// node:sea exists in Node (every exe build and plain `node`) but not in Bun,
+// which `bun test` and `bun run` use. Loading it here instead of with a
+// top-level import lets those load this file; under Bun nothing is embedded.
+function loadSea(): SeaModule | null {
+    try {
+        return require('node:sea') as SeaModule;
+    } catch (err) {
+        if (typeof Bun === 'undefined') throw err;
+        return null;
+    }
+}
+const seaModule = loadSea();
+
+function sea(): SeaModule {
+    if (!seaModule) throw new Error('node:sea not available: not running in Node');
+    return seaModule;
+}
 
 // In the exe built by scripts/compile.ts (Node SEA), each embedded asset folder (build/public,
 // audify's build/Release) is baked into the binary as a flat set of "<folder>/<relPath>" asset
@@ -9,7 +28,7 @@ import * as sea from 'node:sea';
 // directory-listing API of its own, so getAssetKeys() stands in for a readdir. Under plain
 // `node build/index.js` nothing is embedded - sea.isSea() is false, same as "Under `bun run`
 // nothing is embedded" for the Bun version this replaces.
-export const isCompiled = sea.isSea();
+export const isCompiled = seaModule?.isSea() ?? false;
 
 // Kept for interface parity with the Bun version; nothing else in this codebase reads it -
 // Node SEA assets live inside the binary itself, not at a real path next to it.
@@ -17,7 +36,7 @@ export const embeddedRoot = isCompiled ? path.dirname(process.execPath) : '';
 
 let assetKeys: Set<string> | null = null;
 function keys(): Set<string> {
-    if (!assetKeys) assetKeys = new Set(sea.getAssetKeys());
+    if (!assetKeys) assetKeys = new Set(sea().getAssetKeys());
     return assetKeys;
 }
 
@@ -29,7 +48,7 @@ export function writeEmbeddedFolder(name: string, dest: string) {
     for (const key of keys()) {
         if (!key.startsWith(prefix)) continue;
         const file = key.slice(prefix.length);
-        const data = Buffer.from(sea.getAsset(key));
+        const data = Buffer.from(sea().getAsset(key));
         const out = path.join(dest, file);
         mkdirSync(path.dirname(out), { recursive: true });
         if (existsSync(out) && readFileSync(out).equals(data)) continue;
@@ -49,7 +68,7 @@ export function embeddedStatic(name: string): RequestHandler {
         if (rel.endsWith('/')) rel += 'index.html';
         const key = path.posix.normalize(prefix + rel);
         if (!key.startsWith(prefix) || !keys().has(key)) return next();
-        const data = Buffer.from(sea.getAsset(key));
+        const data = Buffer.from(sea().getAsset(key));
         res.type(path.extname(key)).send(data);
     };
 }

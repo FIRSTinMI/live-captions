@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { InputConfig, PhysicalDevice } from '../../shared/types';
+import { inputLabel } from '../../shared/outputs';
 import { VolumeBar } from './VolumeBar';
 import { LanguageSelect } from './LanguageSelect';
 import { VolumeEntry, StreamingState } from '../useVolumes';
@@ -9,6 +10,7 @@ const FOUR_DAYS_MS = 4 * 24 * 60 * 60 * 1000;
 
 interface Props {
     device: InputConfig;
+    global: boolean;
     physicalDevices: PhysicalDevice[];
     volumeEntry: VolumeEntry | undefined;
     connected: boolean;
@@ -16,7 +18,7 @@ interface Props {
     onChange: (updated: InputConfig) => void;
 }
 
-export function DeviceRow({ device, physicalDevices, volumeEntry, connected, onRemove, onChange }: Props) {
+export function DeviceRow({ device, global, physicalDevices, volumeEntry, connected, onRemove, onChange }: Props) {
     const isStale = !device.thresholdLastSet || (Date.now() - device.thresholdLastSet > FOUR_DAYS_MS);
     const [local, setLocal] = useState<InputConfig>({
         ...device,
@@ -56,8 +58,9 @@ export function DeviceRow({ device, physicalDevices, volumeEntry, connected, onR
                     title={!connected ? 'Offline' : isActive ? 'Speaking' : 'Silent'}
                 />
                 <span className={styles.deviceTitle}>
-                    {local.speaker || 'Unnamed device'}
+                    {inputLabel(local)}
                 </span>
+                {global && <span className={`${styles.stateBadge} ${styles.stateBadgeStreaming}`}>Global</span>}
                 {stateLabel && (
                     <span
                         className={`${styles.stateBadge} ${stateLabel.cls}`}
@@ -75,16 +78,6 @@ export function DeviceRow({ device, physicalDevices, volumeEntry, connected, onR
             )}
 
             <div className={styles.deviceFields}>
-                <div className={styles.field} style={{ minWidth: 130 }}>
-                    <label>Speaker Name</label>
-                    <input
-                        type="text"
-                        value={local.speaker ?? ''}
-                        onChange={e => update({ speaker: e.target.value })}
-                        placeholder="e.g. Presenter"
-                    />
-                </div>
-
                 <div className={styles.field} style={{ minWidth: 200 }}>
                     <label>Input Device</label>
                     <select

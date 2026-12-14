@@ -1,4 +1,5 @@
 import { RtAudio, RtAudioErrorType, RtAudioFormat, RtAudioStreamFlags, RtAudioStreamParameters } from 'audify';
+import { inputLabel } from './frontend/shared/outputs';
 import { Filter as BadWords } from 'bad-words';
 import { ConfigManager } from "./util/configManager";
 import { InputConfig } from "./types/Config";
@@ -91,7 +92,7 @@ export class Speech<T extends GoogleV2 | GoogleV1 | April> {
         this.filter.addWords(...addWords);
         this.filter.removeWords(...removeWords);
 
-        this.engine = new engine(config, input.sampleRate, input.id, input.speaker ?? "Unknown", input.languages ?? ['en-us'], this.restart);
+        this.engine = new engine(config, input.sampleRate, input.id, inputLabel(input), input.languages ?? ['en-us'], this.restart);
 
         this.engine.emitter.on('engineError', (message?: string) => {
             this.state = StreamingState.ERRORED;

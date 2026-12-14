@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { trpc } from '../api';
-import { useDeviceRelay } from '../hooks/useDeviceRelay';
+import { useDeviceRelay, inputLabel } from '../hooks/useDeviceRelay';
 import type { RemoteInput, PhysicalDevice } from '../hooks/useDeviceRelay';
 import { LiveSession } from '../components/LiveSession';
 
@@ -22,7 +22,7 @@ const DEFAULT_DISPLAY: DisplayLocal = {
 };
 
 const DEFAULT_INPUT: RemoteInput = {
-    id: Date.now(), device: 0, speaker: '', channel: 0, sampleRate: 16000,
+    id: Date.now(), device: 0, channel: 0, sampleRate: 16000,
     color: '#ffffff', threshold: 10, autoThreshold: false, languages: ['en-US'], driver: 0,
 };
 
@@ -385,7 +385,7 @@ export function DeviceDetail() {
                                     <div className="flex items-center gap-2">
                                         <div className="w-3 h-3 rounded-full border border-gray-300 dark:border-gray-500" style={{ background: input.color }} />
                                         <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                                            {input.speaker || `Input ${idx + 1}`}
+                                            {inputLabel(input)}
                                         </span>
                                         {vol && <StateBadge state={vol.state} />}
                                     </div>
@@ -403,10 +403,6 @@ export function DeviceDetail() {
                                 )}
 
                                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                                    <div className="flex flex-col gap-1">
-                                        <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Speaker</label>
-                                        <input type="text" className={inpSm} value={input.speaker ?? ''} onChange={e => updateInput(idx, { speaker: e.target.value })} placeholder="Speaker name" />
-                                    </div>
                                     <div className="flex flex-col gap-1">
                                         <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Device</label>
                                         <select className={inpSm} value={input.device} onChange={e => {

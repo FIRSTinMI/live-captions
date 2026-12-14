@@ -9,6 +9,7 @@ import { CLOUD_SERVER_URL } from './cloudConfig';
 import { displayCtrlBus, captionBus, errorBus } from '../util/eventBus';
 import type { Frame } from '../types/Frame';
 import color from 'colorts';
+import { LAYOUT_KEYS } from '../frontend/shared/outputs';
 
 const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 const RELAY_VOLUME_INTERVAL_MS = 500; // 500ms
@@ -319,7 +320,8 @@ export class CloudSync {
 
         } else if (type === 'hide') {
             const value = msg.value as boolean;
-            this.config.display.hidden = value;
+            // Cloud hide covers every output.
+            this.config.setHidden(undefined, value);
             this.config.save();
             displayCtrlBus.emit('event', { type: 'hide', value });
             this.relaySend({ type: 'config', config: this.config.get() });
@@ -419,5 +421,12 @@ export class CloudSync {
             }
         };
         merge(this.config as unknown as Record<string, unknown>, settings);
+        // A display value pushed from the cloud applies to every output, the
+        // same as the All view on the settings page.
+        const display = settings.display;
+        if (display && typeof display === 'object') {
+            const keys = LAYOUT_KEYS.filter(k => k in (display as Record<string, unknown>));
+            this.config.clearLayoutOverrides(keys);
+        }
     }
 }
