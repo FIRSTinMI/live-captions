@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { getToken } from '../api';
+import type { DisplayConfig, YouTubeConfig } from '../outputs';
 
 export type RemoteInput = {
     id: number;
@@ -13,25 +14,22 @@ export type RemoteInput = {
     thresholdLastSet?: number;
     languages: string[];
     driver: number;
+    // Home caption output (missing = 0) and Global (shown on every output).
+    output?: number;
+    global?: boolean;
 };
 
 export type RemoteConfig = {
-    display: {
-        position: number;
-        size: number;
-        lines: number;
-        chromaKey: string;
-        timeout: number;
-        align: string;
-        hidden: boolean;
-    };
+    display: DisplayConfig;
     transcription: {
         engine: string;
         inputs: RemoteInput[];
         phraseSets: string[];
         filter: string[];
         streamingTimeout: number;
+        watchdogEnabled?: boolean;
     };
+    youtubeCaptions?: YouTubeConfig;
     server: {
         port: number;
     };

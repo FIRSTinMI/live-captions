@@ -14,6 +14,7 @@ import {
 import { isOidcEnabled } from '../auth/oidc';
 import { Context } from './context';
 import { relay } from '../relay';
+import { mergePushedSettings } from '../util/pushedSettings';
 import {
     listPhraseSets,
     getPhraseSet,
@@ -44,20 +45,6 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 function generatePin(): string {
     return Math.floor(100000 + Math.random() * 900000).toString();
 }
-
-function deepMergeSettings(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {
-    const result = { ...target };
-    for (const key of Object.keys(source)) {
-        if (source[key] !== null && typeof source[key] === 'object' && !Array.isArray(source[key]) && target[key] !== null && typeof target[key] === 'object') {
-            result[key] = deepMergeSettings(target[key] as Record<string, unknown>, source[key] as Record<string, unknown>);
-        } else {
-            result[key] = source[key];
-        }
-    }
-    return result;
-}
-
-
 
 export function createRouter() {
     return t.router({
@@ -373,7 +360,7 @@ export function createRouter() {
                             where: eq(schema.devices.id, input.deviceId),
                             columns: { pushedSettings: true },
                         });
-                        const merged = deepMergeSettings(
+                        const merged = mergePushedSettings(
                             (existing?.pushedSettings as Record<string, unknown>) ?? {},
                             input.settings
                         );
@@ -524,7 +511,7 @@ export function createRouter() {
                         });
                         const devices = memberships.map(m => m.device);
                         for (const device of devices) {
-                            const merged = deepMergeSettings(
+                            const merged = mergePushedSettings(
                                 (device.pushedSettings as Record<string, unknown>) ?? {},
                                 input.settings
                             );
