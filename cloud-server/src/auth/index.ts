@@ -17,15 +17,16 @@ export function getEncryptionKey(): Buffer {
     return buf;
 }
 
-export function signAdminToken(adminId: number): string {
-    return jwt.sign({ adminId, type: 'admin' }, getJwtSecret(), { expiresIn: '24h' });
+// Admin session for an Authelia user (username from the OIDC userinfo).
+export function signAdminToken(username: string): string {
+    return jwt.sign({ sub: username, type: 'admin' }, getJwtSecret(), { expiresIn: '24h' });
 }
 
-export function verifyAdminToken(token: string): { adminId: number } | null {
+export function verifyAdminToken(token: string): { username: string } | null {
     try {
-        const decoded = jwt.verify(token, getJwtSecret()) as { adminId: number; type: string };
-        if (decoded.type !== 'admin') return null;
-        return { adminId: decoded.adminId };
+        const decoded = jwt.verify(token, getJwtSecret()) as { sub?: unknown; type?: string };
+        if (decoded.type !== 'admin' || typeof decoded.sub !== 'string' || !decoded.sub) return null;
+        return { username: decoded.sub };
     } catch {
         return null;
     }

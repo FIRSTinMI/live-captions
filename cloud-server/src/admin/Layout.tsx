@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { clearToken } from './api';
+import { clearToken, trpc } from './api';
 
 export function Layout({ children }: { children: React.ReactNode }) {
     const location = useLocation();
     const navigate = useNavigate();
     const [sidebarOpen, setSidebarOpen] = useState(false);
 
+    const oidc = trpc.admin.oidcEnabled.useQuery(undefined, { staleTime: Infinity });
+
+    // Ends the Authelia session too; otherwise the next visit logs straight back in.
     function handleLogout() {
         clearToken();
-        navigate('/admin/login');
+        const logoutUrl = oidc.data?.logoutUrl;
+        if (logoutUrl) window.location.href = `${logoutUrl}?rd=${encodeURIComponent(`${window.location.origin}/admin/`)}`;
+        else navigate('/admin/login?error=logged_out');
     }
 
     const navLinks = [
@@ -17,7 +22,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
         { to: '/admin/devices', label: 'Devices' },
         { to: '/admin/device-groups', label: 'Device Groups' },
         { to: '/admin/api-keys', label: 'API Keys' },
-        { to: '/admin/users', label: 'Users' },
         { to: '/admin/phrase-sets', label: 'Phrase Sets' },
     ];
 

@@ -4,13 +4,13 @@ import { verifyAdminToken, hashDeviceToken } from '../auth';
 import { eq } from 'drizzle-orm';
 
 export interface Context {
-    adminId: number | null;
+    admin: string | null;
     deviceId: number | null;
 }
 
 export async function createContext({ req }: { req: Request }): Promise<Context> {
     const authHeader = req.headers.authorization;
-    let adminId: number | null = null;
+    let admin: string | null = null;
     let deviceId: number | null = null;
 
     if (authHeader?.startsWith('Bearer ')) {
@@ -19,7 +19,7 @@ export async function createContext({ req }: { req: Request }): Promise<Context>
         // Try admin JWT first
         const adminPayload = verifyAdminToken(token);
         if (adminPayload) {
-            adminId = adminPayload.adminId;
+            admin = adminPayload.username;
         } else {
             // Try device opaque token
             try {
@@ -40,5 +40,5 @@ export async function createContext({ req }: { req: Request }): Promise<Context>
         }
     }
 
-    return { adminId, deviceId };
+    return { admin, deviceId };
 }

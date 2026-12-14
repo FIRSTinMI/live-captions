@@ -7,8 +7,7 @@ services:
       - DATABASE_URL=postgresql://livecaptions:livecaptions@db:5432/livecaptions
       - JWT_SECRET=${JWT_SECRET}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
-      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-changeme}
+      - OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET}
       - PORT=3001
     depends_on:
       db:
