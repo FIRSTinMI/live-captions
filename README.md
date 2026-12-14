@@ -39,7 +39,7 @@ One copy of Live Captions can drive several caption pages, for example one per f
 
 * The **Output** select in the settings header picks which output the **Captions** and **Inputs** tabs show. **All** edits every output at once.
 * The pencil button next to it opens **Outputs**: rename, delete or add outputs, and copy each output's caption page URL. Output 0 is `http://localhost:3000/`, output N is `http://localhost:3000/?output=N`. Output 0 cannot be deleted; deleting another output moves its inputs to output 0.
-* Each input has a home output (the **Output** field on the input). Only that output's page shows it.
+* Each input belongs to the output it was added under (Inputs tab, with that output selected). Only that output's page shows it. With **All** selected, the Inputs tab lists every output's inputs under the output's name.
 * An input with **Global** on (Captions tab, **All**, **Global Inputs**) shows on every output, for example an emcee mic. The switch takes effect at once, no restart.
 * Layout (position, alignment, size, lines, timeout, chroma key), Hide and Clear are per output. With **All** selected, a layout value is written to every output and Hide All, Show All and Clear All act on every page.
 * Each output has its own YouTube URL and push. A push sends its output's home inputs plus Global inputs, never another output's.

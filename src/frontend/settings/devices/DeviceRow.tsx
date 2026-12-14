@@ -10,7 +10,6 @@ const FOUR_DAYS_MS = 4 * 24 * 60 * 60 * 1000;
 
 interface Props {
     device: InputConfig;
-    outputs: { id: number; name: string }[];
     global: boolean;
     physicalDevices: PhysicalDevice[];
     volumeEntry: VolumeEntry | undefined;
@@ -19,7 +18,7 @@ interface Props {
     onChange: (updated: InputConfig) => void;
 }
 
-export function DeviceRow({ device, outputs, global, physicalDevices, volumeEntry, connected, onRemove, onChange }: Props) {
+export function DeviceRow({ device, global, physicalDevices, volumeEntry, connected, onRemove, onChange }: Props) {
     const isStale = !device.thresholdLastSet || (Date.now() - device.thresholdLastSet > FOUR_DAYS_MS);
     const [local, setLocal] = useState<InputConfig>({
         ...device,
@@ -121,20 +120,6 @@ export function DeviceRow({ device, outputs, global, physicalDevices, volumeEntr
                         value={(local.channel ?? 0) + 1}
                         onChange={e => update({ channel: parseInt(e.target.value) - 1 })}
                     />
-                </div>
-
-                <div className={styles.field} style={{ minWidth: 140 }}>
-                    <label>Output</label>
-                    <select
-                        value={local.output ?? 0}
-                        onChange={e => {
-                            const n = parseInt(e.target.value, 10);
-                            // 0 is the default output; leave it unset.
-                            update({ output: n > 0 ? n : undefined });
-                        }}
-                    >
-                        {outputs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                    </select>
                 </div>
 
                 <div className={styles.field} style={{ minWidth: 160 }}>

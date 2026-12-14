@@ -58,10 +58,10 @@ export function InputsTab({ config, selected, physicalDevices, volumes, connecte
         .map((device, index) => ({ device, index }))
         .filter(({ device }) => selected === 'all' || (device.output ?? 0) === selected);
 
-    function addDevice() {
+    function addDevice(output: number) {
         setDevices(prev => {
             const id = prev.reduce((max, d) => Math.max(max, d.id), -1) + 1;
-            return [...prev, makeNewDevice(id, prev.length, selected === 'all' ? 0 : selected)];
+            return [...prev, makeNewDevice(id, prev.length, output)];
         });
     }
 
@@ -99,32 +99,40 @@ export function InputsTab({ config, selected, physicalDevices, volumes, connecte
         });
     }
 
-    const addLabel = selected === 'all' ? 'Add Input' : `Add Input to ${outputName(config.display, selected)}`;
+    const row = ({ device, index }: { device: InputConfig; index: number }) => (
+        <DeviceRow
+            key={`${device.id}:${idsKey}`}
+            device={device}
+            global={globalIds.has(device.id)}
+            physicalDevices={physicalDevices}
+            volumeEntry={volumes.get(device.id)}
+            connected={connected === 'connected'}
+            onRemove={() => removeDevice(index)}
+            onChange={updated => updateDevice(index, updated)}
+        />
+    );
+
+    // One output selected: its inputs, added to it. All: every output's
+    // inputs under that output's name, each with its own add button.
+    const groups = selected === 'all' ? outputs : outputs.filter(o => o.id === selected);
 
     return (
         <div>
-            <div className={styles.sectionHeader}>
-                <h3>Inputs</h3>
-                <button className={`${styles.btn} ${styles.btnSuccess}`} onClick={addDevice}>
-                    + {addLabel}
-                </button>
-            </div>
-
-            {visible.length === 0 && <p className={styles.emptyLine}>No inputs</p>}
-
-            {visible.map(({ device, index }) => (
-                <DeviceRow
-                    key={`${device.id}:${idsKey}`}
-                    device={device}
-                    outputs={outputs}
-                    global={globalIds.has(device.id)}
-                    physicalDevices={physicalDevices}
-                    volumeEntry={volumes.get(device.id)}
-                    connected={connected === 'connected'}
-                    onRemove={() => removeDevice(index)}
-                    onChange={updated => updateDevice(index, updated)}
-                />
-            ))}
+            {groups.map(o => {
+                const list = visible.filter(({ device }) => (device.output ?? 0) === o.id);
+                return (
+                    <div key={o.id} style={{ marginBottom: 24 }}>
+                        <div className={styles.sectionHeader}>
+                            <h3>{selected === 'all' ? o.name : 'Inputs'}</h3>
+                            <button className={`${styles.btn} ${styles.btnSuccess}`} onClick={() => addDevice(o.id)}>
+                                + Add Input
+                            </button>
+                        </div>
+                        {list.length === 0 && <p className={styles.emptyLine}>No inputs</p>}
+                        {list.map(row)}
+                    </div>
+                );
+            })}
 
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 16 }}>
                 <button
