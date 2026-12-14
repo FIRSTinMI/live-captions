@@ -2,24 +2,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { trpc } from '../api';
 import { useDeviceRelay, inputLabel } from '../hooks/useDeviceRelay';
-import type { RemoteInput, PhysicalDevice } from '../hooks/useDeviceRelay';
+import type { RemoteInput, PhysicalDevice, RemoteConfig } from '../hooks/useDeviceRelay';
 import { LiveSession } from '../components/LiveSession';
+import { CaptionsCard, OutputPicker, OutputsDialog, scopeIds } from '../components/DeviceOutputs';
+import type { OutputScope } from '../components/DeviceOutputs';
+import { homeInputs, outputName, withPending } from '../outputs';
 
 const inp = 'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-gray-700 dark:text-white';
 const inpSm = 'w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-gray-700 dark:text-white';
-
-type DisplayLocal = {
-    position: number;
-    size: number;
-    lines: number;
-    chromaKey: string;
-    timeout: number;
-    align: string;
-};
-
-const DEFAULT_DISPLAY: DisplayLocal = {
-    position: 0, size: 42, lines: 2, chromaKey: '#00B140', timeout: 5, align: 'center',
-};
 
 const DEFAULT_INPUT: RemoteInput = {
     id: Date.now(), device: 0, channel: 0, sampleRate: 16000,
@@ -167,10 +157,10 @@ export function DeviceDetail() {
     const [deviceMsg, setDeviceMsg] = useState('');
     const [deviceError, setDeviceError] = useState('');
 
-    // ── Display settings ─────────────────────────────────────────────────────
-    const [display, setDisplay] = useState<DisplayLocal>(DEFAULT_DISPLAY);
-    const [displayInitialized, setDisplayInitialized] = useState(false);
-    const [displayMsg, setDisplayMsg] = useState('');
+    // ── Caption outputs ──────────────────────────────────────────────────────
+    const [scope, setScope] = useState<OutputScope | null>(null);
+    const [outputsOpen, setOutputsOpen] = useState(false);
+    const [captionsMsg, setCaptionsMsg] = useState<{ section: 'display' | 'youtube'; text: string } | null>(null);
 
     // ── Transcription ────────────────────────────────────────────────────────
     const [engine, setEngine] = useState('googlev2');
@@ -184,11 +174,13 @@ export function DeviceDetail() {
     const [phraseMsg, setPhraseMsg] = useState('');
     const [phraseError, setPhraseError] = useState('');
 
-    // YouTube caption push
-    const [youtubeCaptionsUrl, setYoutubeCaptionsUrl] = useState('');
-    const [youtubeCaptionsEnabled, setYoutubeCaptionsEnabled] = useState(false);
-    const [youtubeInitialized, setYoutubeInitialized] = useState(false);
-    const [youtubeMsg, setYoutubeMsg] = useState('');
+    // Live config when the device is online; otherwise the last config it
+    // reported with pending cloud settings applied.
+    const config: RemoteConfig | null = (relayState.online ? relayState.config : null) ?? (device?.settings
+        ? withPending(device.settings as RemoteConfig, device.pushedSettings as Record<string, unknown> | null)
+        : null);
+    const ids = scopeIds(config);
+    const idsKey = ids.join(',');
 
     // Initialize from device data
     useEffect(() => {
@@ -200,27 +192,17 @@ export function DeviceDetail() {
         setSelectedDepIds(pushed);
     }, [device?.id]);
 
-    // Initialize display/transcription from relay config or offline settings
+    // All Outputs when the device has more than one, else output 0. A
+    // deleted output falls back to All Outputs.
     useEffect(() => {
-        if (!displayInitialized || relayState.config) {
-            const src = (relayState.config ?? (device?.pushedSettings ?? device?.settings)) as { display?: Partial<DisplayLocal> } | null;
-            if (src?.display) {
-                setDisplay({
-                    position: src.display.position ?? DEFAULT_DISPLAY.position,
-                    size: src.display.size ?? DEFAULT_DISPLAY.size,
-                    lines: src.display.lines ?? DEFAULT_DISPLAY.lines,
-                    chromaKey: src.display.chromaKey ?? DEFAULT_DISPLAY.chromaKey,
-                    timeout: src.display.timeout ?? DEFAULT_DISPLAY.timeout,
-                    align: src.display.align ?? DEFAULT_DISPLAY.align,
-                });
-                setDisplayInitialized(true);
-            }
-        }
-    }, [relayState.config, device]);
+        if (!config) return;
+        if (scope === null) setScope(ids.length > 1 ? 'all' : 0);
+        else if (scope !== 'all' && !ids.includes(scope)) setScope('all');
+    }, [idsKey, config === null]);
 
     useEffect(() => {
         if (!transcriptionInitialized || relayState.config) {
-            const src = (relayState.config ?? (device?.pushedSettings ?? device?.settings)) as { transcription?: { engine?: string; inputs?: RemoteInput[] } } | null;
+            const src = config;
             if (src?.transcription) {
                 setEngine(src.transcription.engine ?? 'googlev2');
                 setInputs(src.transcription.inputs ? [...src.transcription.inputs] : []);
@@ -229,16 +211,6 @@ export function DeviceDetail() {
         }
     }, [relayState.config, device]);
 
-    useEffect(() => {
-        if (!youtubeInitialized || relayState.config) {
-            const src = (relayState.config ?? (device?.pushedSettings ?? device?.settings)) as { youtubeCaptions?: { url?: string | null; enabled?: boolean } } | null;
-            if (src?.youtubeCaptions) {
-                setYoutubeCaptionsUrl(src.youtubeCaptions.url ?? '');
-                setYoutubeCaptionsEnabled(src.youtubeCaptions.enabled ?? false);
-                setYoutubeInitialized(true);
-            }
-        }
-    }, [relayState.config, device]);
 
     // ── Mutations ─────────────────────────────────────────────────────────────
     const createApiKey = trpc.admin.apiKeys.create.useMutation({
@@ -274,10 +246,12 @@ export function DeviceDetail() {
             const isInputs = 'transcription' in variables.settings && 'inputs' in (variables.settings.transcription as object);
             const isYoutube = 'youtubeCaptions' in variables.settings;
             const msg = relayState.online ? 'Pushed to device' : 'Saved';
-            if (isDisplay) { setDisplayMsg(msg); setTimeout(() => setDisplayMsg(''), 2500); }
+            if (isDisplay || isYoutube) {
+                setCaptionsMsg({ section: isDisplay ? 'display' : 'youtube', text: msg });
+                setTimeout(() => setCaptionsMsg(null), 2500);
+            }
             else if (isTranscription) { setTranscriptionMsg(msg); setTimeout(() => setTranscriptionMsg(''), 2500); }
             else if (isInputs) { setInputsMsg(msg); setTimeout(() => setInputsMsg(''), 2500); }
-            else if (isYoutube) { setYoutubeMsg(msg); setTimeout(() => setYoutubeMsg(''), 2500); }
         },
     });
 
@@ -300,15 +274,6 @@ export function DeviceDetail() {
     });
 
     // ── Handlers ──────────────────────────────────────────────────────────────
-    function sendDisplayLive(key: string, value: string) {
-        if (relayState.online) relaySend({ type: 'set', key: `display.${key}`, value });
-    }
-
-    function handleSaveDisplay() {
-        saveSettings.mutate({ deviceId, settings: { display } });
-        if (relayState.online) relaySend({ type: 'pushSettings', settings: { display } });
-    }
-
     function handleSaveTranscriptionEngine() {
         saveSettings.mutate({ deviceId, settings: { transcription: { engine } } });
         if (relayState.online) relaySend({ type: 'set', key: 'transcription.engine', value: engine });
@@ -322,18 +287,16 @@ export function DeviceDetail() {
         }
     }
 
-    function handleSaveYoutubeCaptions() {
-        const payload = {
-            url: youtubeCaptionsUrl.trim() === '' ? null : youtubeCaptionsUrl.trim(),
-            enabled: youtubeCaptionsEnabled,
-        };
-        saveSettings.mutate({ deviceId, settings: { youtubeCaptions: payload } });
-        if (relayState.online) relaySend({ type: 'pushSettings', settings: { youtubeCaptions: payload } });
+    function updateInput(id: number, patch: Partial<RemoteInput>) {
+        setInputs(prev => prev.map(i => (i.id === id ? { ...i, ...patch } : i)));
     }
 
-    function updateInput(index: number, patch: Partial<RemoteInput>) {
-        setInputs(prev => { const next = [...prev]; next[index] = { ...next[index], ...patch }; return next; });
+    function addInput(output: number) {
+        const id = Math.max(0, ...inputs.map(i => i.id)) + 1;
+        setInputs(prev => [...prev, { ...DEFAULT_INPUT, id, ...(output === 0 ? {} : { output }) }]);
     }
+
+    const inputGroups = scope === null ? [] : (scope === 'all' ? ids : [scope]).map(output => ({ output, inputs: homeInputs(inputs, output) }));
 
     if (!device) return <div className="text-gray-500 dark:text-gray-400">Loading...</div>;
 
@@ -359,24 +322,37 @@ export function DeviceDetail() {
                 </div>
             </div>
 
+            {/* Output scope: Inputs and Captions below */}
+            {scope !== null && (
+                <OutputPicker config={config} scope={scope} onChange={setScope} onEdit={() => setOutputsOpen(true)} />
+            )}
+            {outputsOpen && (
+                <OutputsDialog config={config} online={relayState.online} send={relaySend} onClose={() => setOutputsOpen(false)} />
+            )}
+
             {/* Inputs card */}
             <div className="bg-white dark:bg-gray-800 rounded-lg shadow mb-6 p-6">
                 <div className="flex items-center justify-between mb-4">
                     <h3 className="font-semibold text-gray-900 dark:text-white">Inputs</h3>
-                    <button
-                        onClick={() => setInputs(prev => [...prev, { ...DEFAULT_INPUT, id: Date.now() }])}
-                        className="text-xs bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 rounded px-2 py-1 hover:bg-blue-100"
-                    >
-                        + Add Input
-                    </button>
+                    {scope !== null && scope !== 'all' && (
+                        <button onClick={() => addInput(scope)} className="text-xs bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 rounded px-2 py-1 hover:bg-blue-100">+ Add Input</button>
+                    )}
                 </div>
 
-                {inputs.length === 0 && (
-                    <p className="text-sm text-gray-400 mb-4">No inputs configured.</p>
+                {inputGroups.map(group => (
+                <div key={group.output} className="mb-6 last:mb-0">
+                {scope === 'all' && (
+                    <div className="flex items-center justify-between mb-3">
+                        <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-200">{outputName(config?.display, group.output)}</h4>
+                        <button onClick={() => addInput(group.output)} className="text-xs bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 rounded px-2 py-1 hover:bg-blue-100">+ Add Input</button>
+                    </div>
+                )}
+                {group.inputs.length === 0 && (
+                    <p className="text-sm text-gray-400">No inputs</p>
                 )}
 
                 <div className="space-y-4">
-                    {inputs.map((input, idx) => {
+                    {group.inputs.map(input => {
                         const vol = relayState.volumes.find(v => v.id === input.id);
                         const physDev = physicalDevices.find(d => d.id === input.device);
                         return (
@@ -387,9 +363,10 @@ export function DeviceDetail() {
                                         <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
                                             {inputLabel(input)}
                                         </span>
+                                        {input.global && <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">Global</span>}
                                         {vol && <StateBadge state={vol.state} />}
                                     </div>
-                                    <button onClick={() => setInputs(prev => prev.filter((_, i) => i !== idx))} className="text-xs text-red-500 hover:text-red-700">Remove</button>
+                                    <button onClick={() => setInputs(prev => prev.filter(i => i.id !== input.id))} className="text-xs text-red-500 hover:text-red-700">Remove</button>
                                 </div>
 
                                 {vol && (
@@ -408,7 +385,7 @@ export function DeviceDetail() {
                                         <select className={inpSm} value={input.device} onChange={e => {
                                                 const id = Number(e.target.value);
                                                 const pd = physicalDevices.find(d => d.id === id);
-                                                updateInput(idx, { device: id, deviceName: pd?.name });
+                                                updateInput(input.id, { device: id, deviceName: pd?.name });
                                             }}>
                                             {physicalDevices.length === 0 && <option value={input.device}>Device {input.device}</option>}
                                             {physicalDevices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -417,32 +394,32 @@ export function DeviceDetail() {
                                     <div className="flex flex-col gap-1">
                                         <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Channel</label>
                                         <input type="number" className={inpSm} min={1} max={physDev?.inputChannels ?? 64}
-                                            value={input.channel + 1} onChange={e => updateInput(idx, { channel: Math.max(0, Number(e.target.value) - 1) })} />
+                                            value={input.channel + 1} onChange={e => updateInput(input.id, { channel: Math.max(0, Number(e.target.value) - 1) })} />
                                     </div>
                                     <div className="flex flex-col gap-1">
                                         <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Color</label>
                                         <div className="flex items-center gap-2">
                                             <div className="w-7 h-7 rounded border border-gray-300 flex-shrink-0 cursor-pointer" style={{ background: input.color }}
                                                 onClick={() => (document.getElementById(`color-${input.id}`) as HTMLInputElement)?.click()} />
-                                            <input id={`color-${input.id}`} type="color" className="sr-only" value={input.color} onChange={e => updateInput(idx, { color: e.target.value })} />
-                                            <input type="text" className={inpSm} value={input.color} onChange={e => updateInput(idx, { color: e.target.value })} />
+                                            <input id={`color-${input.id}`} type="color" className="sr-only" value={input.color} onChange={e => updateInput(input.id, { color: e.target.value })} />
+                                            <input type="text" className={inpSm} value={input.color} onChange={e => updateInput(input.id, { color: e.target.value })} />
                                         </div>
                                     </div>
                                     <div className="flex flex-col gap-1">
                                         <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Languages</label>
                                         <input type="text" className={inpSm} value={(input.languages ?? []).join(', ')}
-                                            onChange={e => updateInput(idx, { languages: e.target.value.split(/[,\s]+/).map(l => l.trim()).filter(Boolean) })}
+                                            onChange={e => updateInput(input.id, { languages: e.target.value.split(/[,\s]+/).map(l => l.trim()).filter(Boolean) })}
                                             placeholder="en-US" />
                                     </div>
                                     <div className="flex flex-col gap-1">
                                         <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Threshold</label>
                                         <div className="flex items-center gap-2">
                                             <input type="range" min={0} max={100} className="flex-1" value={input.threshold} disabled={input.autoThreshold}
-                                                onChange={e => updateInput(idx, { threshold: Number(e.target.value) })} />
+                                                onChange={e => updateInput(input.id, { threshold: Number(e.target.value) })} />
                                             <span className="text-xs text-gray-500 w-8 text-right">{input.threshold}</span>
                                         </div>
                                         <label className="flex items-center gap-1.5 text-xs text-gray-500 cursor-pointer">
-                                            <input type="checkbox" checked={input.autoThreshold ?? false} onChange={e => updateInput(idx, { autoThreshold: e.target.checked })} />
+                                            <input type="checkbox" checked={input.autoThreshold ?? false} onChange={e => updateInput(input.id, { autoThreshold: e.target.checked })} />
                                             Auto threshold
                                         </label>
                                     </div>
@@ -451,6 +428,8 @@ export function DeviceDetail() {
                         );
                     })}
                 </div>
+                </div>
+                ))}
 
                 <div className="flex items-center gap-3 mt-4 pt-4 border-t border-gray-100 dark:border-gray-700">
                     <button
@@ -464,6 +443,13 @@ export function DeviceDetail() {
                     {inputsMsg && <span className="text-sm text-green-600 dark:text-green-400">{inputsMsg}</span>}
                 </div>
             </div>
+
+            {/* Captions card: display and YouTube for the selected output */}
+            {config && scope !== null && (
+                <CaptionsCard config={config} scope={scope} online={relayState.online} send={relaySend}
+                    onSave={settings => saveSettings.mutate({ deviceId, settings })}
+                    saving={saveSettings.isPending} savedMsg={captionsMsg} />
+            )}
 
             {/* Settings card */}
             <div className="bg-white dark:bg-gray-800 rounded-lg shadow mb-6 p-6 space-y-8">
@@ -552,83 +538,6 @@ export function DeviceDetail() {
                     </div>
                 </section>
 
-                {/* ── Display ────────────────────────────────────────── */}
-                <section>
-                    <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-3 pb-2 border-b border-gray-100 dark:border-gray-700">Display</h4>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-4">
-                        <div className="flex flex-col gap-1">
-                            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Position</label>
-                            <select className={inp} value={display.position} onChange={e => {
-                                const v = Number(e.target.value);
-                                setDisplay(s => ({ ...s, position: v }));
-                                sendDisplayLive('position', String(v));
-                            }}>
-                                <option value={0}>Bottom</option>
-                                <option value={1}>Top</option>
-                                <option value={2}>Bottom (audience)</option>
-                                <option value={3}>Top (audience)</option>
-                            </select>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Alignment</label>
-                            <select className={inp} value={display.align} onChange={e => {
-                                const v = e.target.value;
-                                setDisplay(s => ({ ...s, align: v }));
-                                sendDisplayLive('align', v);
-                            }}>
-                                <option value="left">Left</option>
-                                <option value="center">Center</option>
-                                <option value="right">Right</option>
-                            </select>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Chroma Key</label>
-                            <input type="text" className={inp} value={display.chromaKey}
-                                onChange={e => setDisplay(s => ({ ...s, chromaKey: e.target.value }))}
-                                onBlur={e => sendDisplayLive('chromaKey', e.target.value)} placeholder="#00B140" />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Text Size (px)</label>
-                            <input type="number" className={inp} value={display.size}
-                                onChange={e => setDisplay(s => ({ ...s, size: Number(e.target.value) }))}
-                                onBlur={e => sendDisplayLive('size', e.target.value)} />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Max Lines</label>
-                            <input type="number" className={inp} value={display.lines}
-                                onChange={e => setDisplay(s => ({ ...s, lines: Number(e.target.value) }))}
-                                onBlur={e => sendDisplayLive('lines', e.target.value)} />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Timeout (s)</label>
-                            <input type="number" className={inp} value={display.timeout}
-                                onChange={e => setDisplay(s => ({ ...s, timeout: Number(e.target.value) }))}
-                                onBlur={e => sendDisplayLive('timeout', e.target.value)} />
-                        </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2 mb-4">
-                        <button onClick={() => relaySend({ type: 'hide', value: !(relayState.config?.display.hidden) })}
-                            className="bg-gray-600 text-white rounded px-3 py-1.5 text-xs font-medium hover:bg-gray-700">
-                            {relayState.config?.display.hidden ? 'Show Captions' : 'Hide Captions'}
-                        </button>
-                        <button onClick={() => relaySend({ type: 'clear' })}
-                            className="bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 rounded px-3 py-1.5 text-xs font-medium hover:bg-gray-300 dark:hover:bg-gray-600">
-                            Clear Captions
-                        </button>
-                        <button onClick={() => relaySend({ type: 'reloadDisplay' })} disabled={!relayState.online}
-                            className="bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 rounded px-3 py-1.5 text-xs font-medium hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed">
-                            Refresh Display Clients
-                        </button>
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <button onClick={handleSaveDisplay} disabled={saveSettings.isPending}
-                            className="bg-blue-600 text-white rounded px-4 py-2 text-sm font-medium hover:bg-blue-700 disabled:opacity-50">
-                            {saveSettings.isPending ? 'Saving...' : relayState.online ? 'Save & Push' : 'Save (sync on next connection)'}
-                        </button>
-                        {displayMsg && <span className="text-sm text-green-600 dark:text-green-400">{displayMsg}</span>}
-                    </div>
-                </section>
-
                 {/* ── Transcription Engine ────────────────────────────── */}
                 <section>
                     <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-3 pb-2 border-b border-gray-100 dark:border-gray-700">Transcription Engine</h4>
@@ -660,41 +569,6 @@ export function DeviceDetail() {
                             {saveSettings.isPending ? 'Saving...' : relayState.online ? 'Save & Push' : 'Save (sync on next connection)'}
                         </button>
                         {transcriptionMsg && <span className="text-sm text-green-600 dark:text-green-400">{transcriptionMsg}</span>}
-                    </div>
-                </section>
-
-                {/* ── YouTube Caption Push ───────────────────────────── */}
-                <section>
-                    <h4 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-3 pb-2 border-b border-gray-100 dark:border-gray-700">YouTube Caption Push</h4>
-                    <div className="flex flex-col gap-1 mb-3">
-                        <label className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">HTTP caption ingestion URL</label>
-                        <input
-                            type="text"
-                            className={inp}
-                            value={youtubeCaptionsUrl}
-                            onChange={e => setYoutubeCaptionsUrl(e.target.value)}
-                            placeholder="http://upload.youtube.com/closedcaption?cid=..."
-                        />
-                        <span className="text-xs text-gray-400">From YouTube Studio with Captions set to HTTP POST.</span>
-                    </div>
-                    <div className="flex items-center gap-2 mb-3">
-                        <input
-                            type="checkbox"
-                            id="youtubeCaptionsEnabled"
-                            checked={youtubeCaptionsEnabled}
-                            onChange={e => setYoutubeCaptionsEnabled(e.target.checked)}
-                            disabled={!youtubeCaptionsUrl.trim()}
-                        />
-                        <label htmlFor="youtubeCaptionsEnabled" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                            Enabled
-                        </label>
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <button onClick={handleSaveYoutubeCaptions} disabled={saveSettings.isPending}
-                            className="bg-blue-600 text-white rounded px-4 py-2 text-sm font-medium hover:bg-blue-700 disabled:opacity-50">
-                            {saveSettings.isPending ? 'Saving...' : relayState.online ? 'Save & Push' : 'Save (sync on next connection)'}
-                        </button>
-                        {youtubeMsg && <span className="text-sm text-green-600 dark:text-green-400">{youtubeMsg}</span>}
                     </div>
                 </section>
 

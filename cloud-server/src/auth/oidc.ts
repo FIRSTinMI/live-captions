@@ -1,26 +1,28 @@
 import { randomBytes, createHash, createHmac, timingSafeEqual } from 'crypto';
 import type { Express, Request, Response } from 'express';
-import { eq } from 'drizzle-orm';
-import { db, schema } from '../db';
 import { getJwtSecret, signAdminToken } from './index';
 
 // #region config
-// Additive "Log in with Authelia" OIDC (authorization-code + PKCE, client_secret_post).
-// This lives entirely alongside the existing username/password login. When
-// OIDC_CLIENT_SECRET is unset the whole feature is disabled and the app keeps
-// running with password login only.
+// Admin login is Authelia only (OIDC authorization-code + PKCE,
+// client_secret_post). When OIDC_CLIENT_SECRET is unset nobody can log in.
 
 const OIDC_ISSUER = process.env.OIDC_ISSUER ?? 'https://auth.filipkin.com';
 const OIDC_CLIENT_ID = process.env.OIDC_CLIENT_ID ?? 'captions';
 const OIDC_REDIRECT_URI =
     process.env.OIDC_REDIRECT_URI ?? 'https://captions.filipkin.com/admin/oidc/callback';
 const OIDC_SCOPES = 'openid profile email groups';
-const REQUIRED_GROUP = 'admins';
+// Authelia groups allowed into the admin panel.
+const ALLOWED_GROUPS = ['admins', 'captions'];
 const TX_COOKIE = 'oidc_tx';
 const TX_TTL_MS = 10 * 60 * 1000; // 10 minutes to complete the round-trip
 
 function clientSecret(): string | undefined {
     return process.env.OIDC_CLIENT_SECRET;
+}
+
+/** Authelia logout page; ends the Authelia session as well as the panel's. */
+export function oidcLogoutUrl(): string {
+    return `${OIDC_ISSUER}/logout`;
 }
 
 /** True when the operator has configured an OIDC client secret. */
@@ -212,51 +214,27 @@ async function handleCallback(req: Request, res: Response): Promise<void> {
             preferred_username?: string;
         };
 
-        // Defense in depth: the client is restricted to group:admins server-side,
+        // Defense in depth: Authelia limits the client to these groups too,
         // but re-check here before minting a session.
         const groups = Array.isArray(userinfo.groups) ? userinfo.groups : [];
-        if (!groups.includes(REQUIRED_GROUP)) {
-            console.warn('[oidc] Rejecting login: user not in required group');
+        if (!groups.some(g => ALLOWED_GROUPS.includes(g))) {
+            console.warn('[oidc] Rejecting login: user not in an allowed group');
             return loginErrorRedirect(res, 'oidc_forbidden');
         }
+        const username = userinfo.preferred_username || userinfo.email;
+        if (!username) {
+            console.warn('[oidc] Rejecting login: userinfo has no username');
+            return loginErrorRedirect(res, 'oidc_failed');
+        }
 
-        // Match to an existing local admin record by preferred_username / email
-        // (or email local-part) so the minted JWT is identical to a password login.
-        // If none matches, the user is still an authorized org admin: mint the
-        // session anyway with a synthetic id, and do NOT create/alter any user row.
-        const adminId = await resolveAdminId(userinfo.preferred_username, userinfo.email);
-
-        // Mint the SAME admin JWT the password login mints, then hand it to the
-        // SPA via the URL fragment (never sent to the server / never logged).
-        const token = signAdminToken(adminId);
+        // Hand the admin JWT to the SPA in the URL fragment (never sent to
+        // the server, never logged).
+        const token = signAdminToken(username);
         res.redirect(`/admin/login#token=${encodeURIComponent(token)}`);
     } catch (err) {
         console.warn('[oidc] Callback error:', err);
         return loginErrorRedirect(res, 'oidc_failed');
     }
-}
-
-async function resolveAdminId(
-    preferredUsername: string | undefined,
-    email: string | undefined,
-): Promise<number> {
-    const candidates = new Set<string>();
-    if (preferredUsername) candidates.add(preferredUsername);
-    if (email) {
-        candidates.add(email);
-        const local = email.split('@')[0];
-        if (local) candidates.add(local);
-    }
-    for (const username of candidates) {
-        const user = await db.query.users.findFirst({
-            where: eq(schema.users.username, username),
-        });
-        if (user) return user.id;
-    }
-    // No local record. Authorized admins-group user with no password account.
-    // Negative id can never collide with a serial user id, keeping the
-    // self-delete guard and any id-based lookups safe.
-    return -1;
 }
 
 async function safeText(res: globalThis.Response): Promise<string> {
@@ -267,7 +245,7 @@ async function safeText(res: globalThis.Response): Promise<string> {
     }
 }
 
-/** Register the additive OIDC login routes. Must be mounted before the
+/** Register the OIDC login routes. Must be mounted before the
  *  /admin static + SPA catch-all so these paths are handled server-side. */
 export function registerOidcRoutes(app: Express): void {
     app.get('/admin/oidc/login', (req, res) => {

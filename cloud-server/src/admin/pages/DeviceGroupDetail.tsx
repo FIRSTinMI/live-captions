@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { trpc } from '../api';
+import { commonLayout, outputIds, withPending } from '../outputs';
+import type { DisplayConfig, Layout } from '../outputs';
 
 const inp = 'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-gray-700 dark:text-white';
 
@@ -184,11 +186,17 @@ export function DeviceGroupDetail() {
     useEffect(() => {
         if (!group?.devices.length) return;
 
+        // Last reported settings with pending cloud settings applied.
         function getSettings(d: typeof group.devices[0]) {
-            return (d.pushedSettings ?? d.settings) as Record<string, unknown> | null;
+            return withPending((d.settings ?? {}) as Record<string, unknown>, d.pushedSettings as Record<string, unknown> | null);
         }
 
-        const displays = group.devices.map(d => (getSettings(d) as { display?: Record<string, unknown> } | null)?.display);
+        // Per device, a value counts only when every caption output on it agrees.
+        const displays = group.devices.map((d): Partial<Layout> | undefined => {
+            const s = getSettings(d) as { display?: DisplayConfig; transcription?: { inputs?: { output?: number }[] } };
+            if (!s.display) return undefined;
+            return commonLayout(s.display, outputIds(s.display, s.transcription?.inputs ?? []));
+        });
         const transcriptions = group.devices.map(d => (getSettings(d) as { transcription?: Record<string, unknown> } | null)?.transcription);
 
         setDisplayPosition(consensus(displays.map(d => d?.position as number)));

@@ -1,7 +1,6 @@
 import { initTRPC, TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { eq, and, isNotNull, desc, gte, sql } from 'drizzle-orm';
-import bcrypt from 'bcrypt';
 import { db, schema } from '../db';
 import {
     signAdminToken,
@@ -11,9 +10,10 @@ import {
     decryptApiKey,
     getEncryptionKey,
 } from '../auth';
-import { isOidcEnabled } from '../auth/oidc';
+import { isOidcEnabled, oidcLogoutUrl } from '../auth/oidc';
 import { Context } from './context';
 import { relay } from '../relay';
+import { mergePushedSettings } from '../util/pushedSettings';
 import {
     listPhraseSets,
     getPhraseSet,
@@ -26,8 +26,8 @@ import { discoverForProfile } from '../util/phraseSetDiscovery';
 const t = initTRPC.context<Context>().create();
 
 const isAdmin = t.middleware(({ ctx, next }) => {
-    if (!ctx.adminId) throw new TRPCError({ code: 'UNAUTHORIZED' });
-    return next({ ctx: { ...ctx, adminId: ctx.adminId } });
+    if (!ctx.admin) throw new TRPCError({ code: 'UNAUTHORIZED' });
+    return next({ ctx: { ...ctx, admin: ctx.admin } });
 });
 
 const isDevice = t.middleware(({ ctx, next }) => {
@@ -44,20 +44,6 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 function generatePin(): string {
     return Math.floor(100000 + Math.random() * 900000).toString();
 }
-
-function deepMergeSettings(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {
-    const result = { ...target };
-    for (const key of Object.keys(source)) {
-        if (source[key] !== null && typeof source[key] === 'object' && !Array.isArray(source[key]) && target[key] !== null && typeof target[key] === 'object') {
-            result[key] = deepMergeSettings(target[key] as Record<string, unknown>, source[key] as Record<string, unknown>);
-        } else {
-            result[key] = source[key];
-        }
-    }
-    return result;
-}
-
-
 
 export function createRouter() {
     return t.router({
@@ -148,29 +134,11 @@ export function createRouter() {
 
         // --- Admin routes ---
         admin: t.router({
-            // Lets the login page show the "Log in with Authelia" button only
-            // when OIDC is configured. Does not affect password login.
-            oidcEnabled: publicProcedure.query(() => ({ enabled: isOidcEnabled() })),
+            // False when the server has no Authelia client secret: the
+            // login page then shows that instead of redirecting.
+            oidcEnabled: publicProcedure.query(() => ({ enabled: isOidcEnabled(), logoutUrl: oidcLogoutUrl() })),
 
-            login: publicProcedure
-                .input(z.object({ username: z.string(), password: z.string() }))
-                .mutation(async ({ input }) => {
-                    const user = await db.query.users.findFirst({
-                        where: eq(schema.users.username, input.username),
-                    });
-                    if (!user || !(await bcrypt.compare(input.password, user.password))) {
-                        throw new TRPCError({ code: 'UNAUTHORIZED', message: 'Invalid credentials' });
-                    }
-                    return { token: signAdminToken(user.id) };
-                }),
-
-            me: adminProcedure.query(async ({ ctx }) => {
-                const user = await db.query.users.findFirst({
-                    where: eq(schema.users.id, ctx.adminId),
-                });
-                if (!user) throw new TRPCError({ code: 'NOT_FOUND' });
-                return { id: user.id, username: user.username };
-            }),
+            me: adminProcedure.query(({ ctx }) => ({ username: ctx.admin })),
 
             apiKeys: t.router({
                 list: adminProcedure.query(async () => {
@@ -373,7 +341,7 @@ export function createRouter() {
                             where: eq(schema.devices.id, input.deviceId),
                             columns: { pushedSettings: true },
                         });
-                        const merged = deepMergeSettings(
+                        const merged = mergePushedSettings(
                             (existing?.pushedSettings as Record<string, unknown>) ?? {},
                             input.settings
                         );
@@ -524,7 +492,7 @@ export function createRouter() {
                         });
                         const devices = memberships.map(m => m.device);
                         for (const device of devices) {
-                            const merged = deepMergeSettings(
+                            const merged = mergePushedSettings(
                                 (device.pushedSettings as Record<string, unknown>) ?? {},
                                 input.settings
                             );
@@ -593,46 +561,6 @@ export function createRouter() {
                                 .where(eq(schema.devices.id, device.id));
                         }
                         return { pushed: resourceNames.length };
-                    }),
-            }),
-
-            users: t.router({
-                list: adminProcedure.query(async () => {
-                    const rows = await db.query.users.findMany({ orderBy: [schema.users.username] });
-                    return rows.map(u => ({ id: u.id, username: u.username, createdAt: u.createdAt }));
-                }),
-
-                create: adminProcedure
-                    .input(z.object({ username: z.string().min(1), password: z.string().min(8) }))
-                    .mutation(async ({ input }) => {
-                        const existing = await db.query.users.findFirst({
-                            where: eq(schema.users.username, input.username),
-                        });
-                        if (existing) throw new TRPCError({ code: 'CONFLICT', message: 'Username already taken' });
-                        const hash = await bcrypt.hash(input.password, 10);
-                        const [user] = await db.insert(schema.users).values({
-                            username: input.username,
-                            password: hash,
-                        }).returning({ id: schema.users.id, username: schema.users.username });
-                        return user;
-                    }),
-
-                updatePassword: adminProcedure
-                    .input(z.object({ id: z.number(), password: z.string().min(8) }))
-                    .mutation(async ({ input }) => {
-                        const hash = await bcrypt.hash(input.password, 10);
-                        await db.update(schema.users)
-                            .set({ password: hash, updatedAt: new Date() })
-                            .where(eq(schema.users.id, input.id));
-                    }),
-
-                delete: adminProcedure
-                    .input(z.object({ id: z.number() }))
-                    .mutation(async ({ ctx, input }) => {
-                        if (ctx.adminId === input.id) {
-                            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot delete yourself' });
-                        }
-                        await db.delete(schema.users).where(eq(schema.users.id, input.id));
                     }),
             }),
 
