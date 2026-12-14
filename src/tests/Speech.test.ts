@@ -25,7 +25,6 @@ describe('Speech Class with Manual PCM Feeding', () => {
         const inputConfig: InputConfig = {
             id: 1,
             device: 0,
-            speaker: 'Test Speaker',
             channel: 0,
             sampleRate: 16000,
             color: '#FFFFFF',

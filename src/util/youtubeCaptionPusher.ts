@@ -1,6 +1,8 @@
 import { ConfigManager } from './configManager';
-import { captionBus, configBus, displayCtrlBus, youtubeBus } from './eventBus';
+import { captionBus, configBus, displayCtrlBus, youtubeBus, DisplayControlEvent } from './eventBus';
+import type { JSONConfig } from '../types/Config';
 import { Frame } from '../types/Frame';
+import { inputsForOutput } from '../frontend/shared/outputs';
 
 const FLUSH_INTERVAL_MS = 500;
 const MAX_QUEUE_DEPTH = 500;
@@ -13,6 +15,7 @@ interface QueuedCue {
 }
 
 export interface PushStatus {
+    output: number;
     enabled: boolean;
     url: string | null;
     running: boolean;
@@ -33,8 +36,11 @@ function buildSeqUrl(rawUrl: string, seq: number): string {
     }
 }
 
-export class YouTubeCaptionPusher {
+// Pushes one output's final captions (its home inputs plus Global inputs) to
+// that output's YouTube ingestion URL.
+class OutputCaptionPusher {
     private config: ConfigManager;
+    public readonly output: number;
     private queue: QueuedCue[] = [];
     private lastTimestamp = 0;
     private flushTimer: NodeJS.Timeout | null = null;
@@ -46,12 +52,14 @@ export class YouTubeCaptionPusher {
     private seq = 0;
     private captionHandler: (frame: Frame) => void;
 
-    constructor(config: ConfigManager) {
+    constructor(config: ConfigManager, output: number) {
         this.config = config;
+        this.output = output;
         this.captionHandler = (frame: Frame) => {
             if (!frame.isFinal) return;
             const text = frame.text.trim();
             if (!text) return;
+            if (!inputsForOutput(this.config.transcription.inputs, this.output).some(i => i.id === frame.device)) return;
             const now = Date.now();
             const ts = Math.max(now, this.lastTimestamp + 1);
             this.lastTimestamp = ts;
@@ -60,39 +68,28 @@ export class YouTubeCaptionPusher {
                 this.queue.splice(0, this.queue.length - MAX_QUEUE_DEPTH);
             }
         };
-        displayCtrlBus.on('event', e => {
-            if (e.type === 'config') this.reconcile();
-        });
-        // Every config save (settings page, tRPC, cloud sync) can change the URL
-        // or enabled flag, so follow the saved config directly. Ignore saves from
-        // a ConfigManager this pusher is not using (e.g. a new one mid-restart).
-        configBus.on('saved', saved => {
-            if (saved.youtubeCaptions === this.config.youtubeCaptions) this.reconcile();
-        });
-        this.reconcile();
     }
 
-    /** start() builds a new ConfigManager on every restart; follow it. */
     public setConfig(config: ConfigManager) {
         this.config = config;
-        this.reconcile();
     }
 
     public reconcile() {
-        const { enabled, url } = this.config.youtubeCaptions;
+        const { enabled, url } = this.config.youtubeFor(this.output);
         const shouldRun = enabled && !!url;
         if (shouldRun && !this.flushTimer) {
             this.start();
         } else if (!shouldRun && this.flushTimer) {
             this.stop();
         }
-        youtubeBus.emit('change', 'state');
     }
 
     public getStatus(): PushStatus {
+        const { enabled, url } = this.config.youtubeFor(this.output);
         return {
-            enabled: this.config.youtubeCaptions.enabled,
-            url: this.config.youtubeCaptions.url,
+            output: this.output,
+            enabled,
+            url,
             running: this.flushTimer !== null,
             lastPushAt: this.lastPushAt,
             queueDepth: this.queue.length,
@@ -104,27 +101,23 @@ export class YouTubeCaptionPusher {
         this.seq = 0;
         captionBus.on('frame', this.captionHandler);
         this.flushTimer = setInterval(() => this.flush(), FLUSH_INTERVAL_MS);
-        console.log('[youtubeCaptions] pusher started');
+        console.log(`[youtubeCaptions] output ${this.output} pusher started`);
     }
 
-    private stop() {
+    public stop() {
         captionBus.off('frame', this.captionHandler);
         if (this.flushTimer) {
             clearInterval(this.flushTimer);
             this.flushTimer = null;
         }
-        console.log('[youtubeCaptions] pusher stopped');
-    }
-
-    public resetSequence() {
-        this.seq = 0;
+        console.log(`[youtubeCaptions] output ${this.output} pusher stopped`);
     }
 
     private async flush() {
         if (this.inFlight) return;
         if (this.queue.length === 0) return;
         if (Date.now() < this.nextAllowedFlush) return;
-        const url = this.config.youtubeCaptions.url;
+        const url = this.config.youtubeFor(this.output).url;
         if (!url) return;
 
         const batch = this.queue.splice(0, this.queue.length);
@@ -163,10 +156,80 @@ export class YouTubeCaptionPusher {
             }
             const backoff = Math.min(BACKOFF_BASE_MS * 2 ** (this.consecutiveFailures - 1), BACKOFF_MAX_MS);
             this.nextAllowedFlush = Date.now() + backoff;
-            console.warn(`[youtubeCaptions] push failed (${message}); retry in ${backoff}ms`);
+            console.warn(`[youtubeCaptions] output ${this.output} push failed (${message}); retry in ${backoff}ms`);
             youtubeBus.emit('change', 'error');
         } finally {
             this.inFlight = false;
         }
+    }
+}
+
+// One pusher per output. getStatus() with no output is output 0, the push the
+// AV Assistant event stream and older callers know about.
+export class YouTubeCaptionPusher {
+    private config: ConfigManager;
+    private pushers = new Map<number, OutputCaptionPusher>();
+
+    private onDisplayEvent = (e: DisplayControlEvent) => {
+        if (e.type === 'config') this.reconcile();
+    };
+    // Every config save (settings page, tRPC, cloud sync) can change a URL,
+    // an enabled flag or the outputs, so follow the saved config directly.
+    // Ignore saves from a ConfigManager this pusher is not using (e.g. a new
+    // one mid-restart).
+    private onSaved = (saved: JSONConfig) => {
+        if (saved.youtubeCaptions === this.config.youtubeCaptions) this.reconcile();
+    };
+
+    constructor(config: ConfigManager) {
+        this.config = config;
+        displayCtrlBus.on('event', this.onDisplayEvent);
+        configBus.on('saved', this.onSaved);
+        this.reconcile();
+    }
+
+    /** Stop every push and stop listening (tests and shutdown). */
+    public dispose() {
+        displayCtrlBus.off('event', this.onDisplayEvent);
+        configBus.off('saved', this.onSaved);
+        for (const p of this.pushers.values()) p.stop();
+        this.pushers.clear();
+    }
+
+    /** start() builds a new ConfigManager on every restart; follow it. */
+    public setConfig(config: ConfigManager) {
+        this.config = config;
+        for (const p of this.pushers.values()) p.setConfig(config);
+        this.reconcile();
+    }
+
+    public reconcile() {
+        const ids = this.config.outputIds();
+        for (const [id, p] of this.pushers) {
+            if (!ids.includes(id)) {
+                p.stop();
+                this.pushers.delete(id);
+            }
+        }
+        for (const id of ids) {
+            let p = this.pushers.get(id);
+            if (!p) {
+                p = new OutputCaptionPusher(this.config, id);
+                this.pushers.set(id, p);
+            }
+            p.reconcile();
+        }
+        youtubeBus.emit('change', 'state');
+    }
+
+    public getStatus(output = 0): PushStatus {
+        const p = this.pushers.get(output);
+        if (p) return p.getStatus();
+        const { enabled, url } = this.config.youtubeFor(output);
+        return { output, enabled, url, running: false, lastPushAt: null, queueDepth: 0, lastError: null };
+    }
+
+    public getAllStatus(): PushStatus[] {
+        return this.config.outputIds().map(id => this.getStatus(id));
     }
 }

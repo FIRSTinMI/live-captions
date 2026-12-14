@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { inputLabel } from '../hooks/useDeviceRelay';
 import type { RelayState, RemoteInput, CaptionEntry } from '../hooks/useDeviceRelay';
 
 function buildDisplayCaptions(captions: CaptionEntry[]): CaptionEntry[] {
@@ -39,7 +40,7 @@ function CaptionLog({ captions, inputs }: { captions: CaptionEntry[]; inputs: Re
             {displayCaptions.map((c, i) => {
                 const input = inputs.find(inp => inp.id === c.device);
                 const color = input?.color ?? '#9ca3af';
-                const speaker = c.speaker || input?.speaker || `Input ${c.device}`;
+                const speaker = c.speaker || (input ? inputLabel(input) : `Input ${c.device}`);
                 return (
                     <div key={i} className={`flex gap-2 ${c.isFinal ? '' : 'opacity-50 italic'}`}>
                         <span className="text-xs font-semibold shrink-0 mt-0.5" style={{ color, minWidth: 80 }}>

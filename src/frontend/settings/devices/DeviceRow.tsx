@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { InputConfig, PhysicalDevice } from '../../shared/types';
+import { inputLabel } from '../../shared/outputs';
 import { VolumeBar } from './VolumeBar';
 import { LanguageSelect } from './LanguageSelect';
 import { VolumeEntry, StreamingState } from '../useVolumes';
@@ -9,6 +10,8 @@ const FOUR_DAYS_MS = 4 * 24 * 60 * 60 * 1000;
 
 interface Props {
     device: InputConfig;
+    outputs: { id: number; name: string }[];
+    global: boolean;
     physicalDevices: PhysicalDevice[];
     volumeEntry: VolumeEntry | undefined;
     connected: boolean;
@@ -16,7 +19,7 @@ interface Props {
     onChange: (updated: InputConfig) => void;
 }
 
-export function DeviceRow({ device, physicalDevices, volumeEntry, connected, onRemove, onChange }: Props) {
+export function DeviceRow({ device, outputs, global, physicalDevices, volumeEntry, connected, onRemove, onChange }: Props) {
     const isStale = !device.thresholdLastSet || (Date.now() - device.thresholdLastSet > FOUR_DAYS_MS);
     const [local, setLocal] = useState<InputConfig>({
         ...device,
@@ -56,8 +59,9 @@ export function DeviceRow({ device, physicalDevices, volumeEntry, connected, onR
                     title={!connected ? 'Offline' : isActive ? 'Speaking' : 'Silent'}
                 />
                 <span className={styles.deviceTitle}>
-                    {local.speaker || 'Unnamed device'}
+                    {inputLabel(local)}
                 </span>
+                {global && <span className={`${styles.stateBadge} ${styles.stateBadgeStreaming}`}>Global</span>}
                 {stateLabel && (
                     <span
                         className={`${styles.stateBadge} ${stateLabel.cls}`}
@@ -75,16 +79,6 @@ export function DeviceRow({ device, physicalDevices, volumeEntry, connected, onR
             )}
 
             <div className={styles.deviceFields}>
-                <div className={styles.field} style={{ minWidth: 130 }}>
-                    <label>Speaker Name</label>
-                    <input
-                        type="text"
-                        value={local.speaker ?? ''}
-                        onChange={e => update({ speaker: e.target.value })}
-                        placeholder="e.g. Presenter"
-                    />
-                </div>
-
                 <div className={styles.field} style={{ minWidth: 200 }}>
                     <label>Input Device</label>
                     <select
@@ -129,20 +123,18 @@ export function DeviceRow({ device, physicalDevices, volumeEntry, connected, onR
                     />
                 </div>
 
-                <div className={styles.field} style={{ minWidth: 70 }}>
+                <div className={styles.field} style={{ minWidth: 140 }}>
                     <label>Output</label>
-                    <input
-                        type="number"
-                        min={0}
-                        max={99}
+                    <select
                         value={local.output ?? 0}
                         onChange={e => {
                             const n = parseInt(e.target.value, 10);
-                            // 0 is the default output; leave it unset so a
-                            // single-output config stays as it was.
-                            update({ output: Number.isInteger(n) && n > 0 ? Math.min(n, 99) : undefined });
+                            // 0 is the default output; leave it unset.
+                            update({ output: n > 0 ? n : undefined });
                         }}
-                    />
+                    >
+                        {outputs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                    </select>
                 </div>
 
                 <div className={styles.field} style={{ minWidth: 160 }}>

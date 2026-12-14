@@ -8,7 +8,7 @@ interface Props {
     onRefresh: () => void;
 }
 
-export function ServerTab({ config, onRefresh }: Props) {
+export function SystemTab({ config, onRefresh }: Props) {
     const utils = trpc.useUtils();
     const set = trpc.config.set.useMutation({ onSuccess: onRefresh });
     const setJson = trpc.config.setJson.useMutation({ onSuccess: onRefresh });
@@ -19,6 +19,10 @@ export function ServerTab({ config, onRefresh }: Props) {
         onSuccess: () => { utils.cloud.status.invalidate(); onRefresh(); },
     });
     const { data: cloudStatus } = trpc.cloud.status.useQuery();
+    const setArray = trpc.config.setArray.useMutation({ onSuccess: onRefresh });
+    const restart = trpc.server.restart.useMutation({
+        onError: err => console.error('[system] restart failed', err),
+    });
 
     const [pin, setPin] = useState('');
     const [connectError, setConnectError] = useState('');
@@ -44,6 +48,83 @@ export function ServerTab({ config, onRefresh }: Props) {
 
     return (
         <div>
+            <div className={styles.sectionHeader}><h3>Transcription</h3></div>
+            <div className={styles.row}>
+                <div className={styles.field}>
+                    <label>Transcription Engine</label>
+                    <select
+                        defaultValue={config.transcription.engine}
+                        onChange={e => set.mutate({ key: 'transcription.engine', value: e.target.value })}
+                    >
+                        <option value="googlev1">Google V1</option>
+                        <option value="googlev2">Google V2</option>
+                        <option value="april">April ASR (local) - Beta</option>
+                    </select>
+                </div>
+            </div>
+
+            <div className={styles.row}>
+                <div className={styles.field}>
+                    <label>Profanity Filter</label>
+                    <textarea
+                        className={styles.blurredTextarea}
+                        defaultValue={config.transcription.filter.join('\n')}
+                        onBlur={e => setArray.mutate({
+                            key: 'transcription.filter',
+                            value: e.target.value.split('\n').filter(Boolean),
+                        })}
+                    />
+                    <span className={styles.supporting}>
+                        One word per line - +word adds, -word removes. Click to reveal.
+                    </span>
+                </div>
+            </div>
+
+            <div className={styles.row}>
+                <div className={styles.field}>
+                    <label>Phrase Sets</label>
+                    <textarea
+                        defaultValue={config.transcription.phraseSets.join('\n')}
+                        onBlur={e => setArray.mutate({
+                            key: 'transcription.phraseSets',
+                            value: e.target.value.split('\n').filter(Boolean),
+                        })}
+                    />
+                    <span className={styles.supporting}>Must be configured with GCloud</span>
+                </div>
+            </div>
+
+            <div className={styles.row}>
+                <div className={styles.field}>
+                    <label>
+                        <input
+                            type="checkbox"
+                            defaultChecked={config.transcription.watchdogEnabled ?? true}
+                            onChange={e => set.mutate({ key: 'transcription.watchdogEnabled', value: String(e.target.checked) })}
+                            style={{ marginRight: 6 }}
+                        />
+                        Watchdog (auto-restart if mic is active but no captions for ~45s)
+                    </label>
+                </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 8 }}>
+                <button
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    onClick={() => restart.mutate()}
+                    disabled={restart.isPending}
+                >
+                    {restart.isPending ? 'Restarting…' : 'Apply & Restart'}
+                </button>
+                {restart.isSuccess && (
+                    <span style={{ fontSize: 12, color: 'var(--success)' }}>✓ Restarted</span>
+                )}
+                {restart.isError && (
+                    <span role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>Restart failed: {restart.error.message}</span>
+                )}
+            </div>
+
+            <div className={styles.sectionHeader} style={{ marginTop: 24 }}><h3>Server</h3></div>
             <div className={styles.row}>
                 <div className={styles.field}>
                     <label>Port</label>

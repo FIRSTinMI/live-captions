@@ -6,9 +6,10 @@ export interface MicStatusPayload {
     devices: { id: number; active: boolean; }[];
 }
 
+// output absent = every caption page.
 export type DisplayControlEvent =
-    | { type: 'clear' }
-    | { type: 'hide'; value: boolean }
+    | { type: 'clear'; output?: number }
+    | { type: 'hide'; value: boolean; output?: number }
     | { type: 'config' }
     | { type: 'reload' };
 

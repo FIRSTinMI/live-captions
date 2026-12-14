@@ -4,7 +4,7 @@ import { Frame, AppConfig, InputConfig } from '../shared/types';
 import { CaptionTrack } from './CaptionTrack';
 import { useWatchdog } from './useWatchdog';
 import { LayoutGear } from './LayoutGear';
-import { inputsForOutput, layoutForOutput, outputFromSearch } from '../shared/outputs';
+import { inputsForOutput, layoutForOutput, outputFromSearch, outputHidden } from '../shared/outputs';
 
 // Caption output this page shows (`?output=N`, default 0).
 const OUTPUT = outputFromSearch(window.location.search);
@@ -40,8 +40,9 @@ export function DisplayApp() {
     const [emptyDevices, setEmptyDevices] = useState<Set<number>>(new Set());
     const [clearingWaitForFinal, setClearingWaitForFinal] = useState(false);
     const lcRef = useRef<HTMLDivElement>(null);
-    // Input ids that feed this page's output; frames from other outputs are
-    // not this page's captions and must not feed its watchdog.
+    // Input ids that feed this page's output (its home inputs and Global
+    // inputs); other frames are not this page's captions and must not feed
+    // its watchdog.
     const outputInputIds = useRef<Set<number> | null>(null);
 
     // Apply URL param overrides to config
@@ -72,7 +73,7 @@ export function DisplayApp() {
         outputInputIds.current = new Set(inputsForOutput(json.transcription.inputs, OUTPUT).map(i => i.id));
 
         setConfig(merged);
-        setHidden(merged.display.hidden);
+        setHidden(outputHidden(json.display, OUTPUT));
         document.body.style.backgroundColor = merged.display.chromaKey;
     }, [configQuery.data]);
 
@@ -111,8 +112,9 @@ export function DisplayApp() {
             } else if (event.type === 'config') {
                 utils.config.get.invalidate();
             } else if (event.type === 'hide') {
-                setHidden(event.value);
+                if (event.output === undefined || event.output === OUTPUT) setHidden(event.value);
             } else if (event.type === 'clear') {
+                if (event.output !== undefined && event.output !== OUTPUT) return;
                 // Mark all devices as clearing
                 if (framesByDevice.size > 0) {
                     setClearingWaitForFinal(true);

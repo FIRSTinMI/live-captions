@@ -476,3 +476,136 @@ body {
     margin-top: 12px;
     color: var(--text-secondary);
 }
+
+/* ── Output picker (header) ── */
+.outputPicker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-right: 14px;
+}
+.outputPicker label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+}
+.outputPicker select {
+    min-width: 160px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    background: var(--surface);
+    color: var(--text);
+}
+.outputPickerOff select { opacity: 0.45; }
+.iconBtn { padding: 5px 10px; font-size: 15px; line-height: 1; }
+
+.scopeLine {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin: -12px 0 18px;
+}
+
+/* ── Tables, switch, lines ── */
+.table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    margin-bottom: 8px;
+}
+.table th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    padding: 8px 12px;
+    background: var(--surface-raised);
+}
+.table td { padding: 8px 12px; border-top: 1px solid var(--border); font-size: 13px; vertical-align: middle; }
+.table input[type="text"] {
+    width: 100%;
+    padding: 6px 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-family: inherit;
+    background: var(--surface);
+    color: var(--text);
+}
+.mono { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 12px; }
+.urlCell { display: flex; gap: 6px; align-items: center; min-width: 260px; }
+.urlCell input { color: var(--text-secondary) !important; }
+
+.switch { position: relative; display: inline-block; width: 36px; height: 20px; }
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch span {
+    position: absolute; inset: 0; cursor: pointer;
+    background: var(--border); border-radius: 20px; transition: background var(--transition);
+}
+.switch span::before {
+    content: ""; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px;
+    background: #fff; border-radius: 50%; transition: transform var(--transition);
+}
+.switch input:checked + span { background: var(--success); }
+.switch input:checked + span::before { transform: translateX(16px); }
+.switch input:focus-visible + span { box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent); }
+.switch input:disabled + span { opacity: 0.5; cursor: default; }
+
+.checkLine { display: flex; align-items: center; gap: 8px; padding-top: 6px; font-size: 13px; cursor: pointer; }
+.emptyLine { color: var(--text-muted); margin-bottom: 16px; font-size: 13px; }
+.errorLine { color: var(--danger); font-size: 12px; margin-top: 10px; min-height: 18px; }
+
+/* ── Dialog ── */
+.dialogBackdrop {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex; align-items: flex-start; justify-content: center;
+    padding: 80px 16px 16px;
+}
+.dialog {
+    width: min(880px, 100%);
+    max-height: calc(100vh - 100px);
+    overflow: auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+    padding: 18px 20px;
+}
+.dialogHeader { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.dialogHeader h2 { font-size: 16px; font-weight: 600; }
+.dialogAdd { display: flex; gap: 8px; margin-top: 12px; }
+.dialogAdd input {
+    flex: 1;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-family: inherit;
+    background: var(--surface);
+    color: var(--text);
+}
+.dialogError { color: var(--danger); font-size: 12px; margin-top: 8px; min-height: 18px; }
+
+/* ── Narrow screens ── */
+.appHeader { flex-wrap: wrap; row-gap: 10px; }
+.tabs { overflow-x: auto; scrollbar-width: none; }
+.tab { flex-shrink: 0; }
+.dialogNameCol { width: 190px; }
+@media (max-width: 600px) {
+    .outputPicker { order: 3; width: 100%; margin-right: 0; }
+    .outputPicker select { flex: 1; min-width: 0; }
+    .dialogBackdrop { padding-top: 16px; }
+    .urlCell { min-width: 0; }
+    .table { display: block; overflow-x: auto; }
+}

@@ -12,10 +12,10 @@ import { Frame } from '../types/Frame';
 import { Context, createContext } from './context';
 import { CloudSync } from '../util/cloudSync';
 import { YouTubeCaptionPusher } from '../util/youtubeCaptionPusher';
-import { LAYOUT_KEYS } from '../frontend/shared/outputs';
-import { addBrowserInput, getInputs, overlayIn, setInputName, VmixUnreachableError } from '../util/vmixApi';
+import { LAYOUT_KEYS, MAX_OUTPUT } from '../frontend/shared/outputs';
 
-const LIVE_CAPTIONS_INPUT_TITLE = 'Live Captions';
+const outputNumber = z.number().int().min(0).max(MAX_OUTPUT);
+const outputName = z.string().trim().min(1).max(60);
 
 export interface RouterDeps {
     config: ConfigManager;
@@ -35,10 +35,15 @@ export function createAppRouter(deps: RouterDeps) {
     const router = t.router;
     const publicProcedure = t.procedure;
 
+    // Output and Global changes reach caption pages and pushers without a restart.
+    function saveOutputs() {
+        deps.config.save();
+        displayCtrlBus.emit('event', { type: 'config' });
+        deps.youtubeCaptionPusher.reconcile();
+        deps.cloudSync.pushConfig();
+    }
+
     return router({
-        // Run by FIM-AV Assistant (FIMAV_MANAGED=1): the settings page hides
-        // the vMix setup AV Assistant does and names that tab "YouTube".
-        managed: publicProcedure.query(() => process.env.FIMAV_MANAGED === '1'),
         config: router({
             get: publicProcedure.query(() => {
                 return deps.config.get();
@@ -82,22 +87,24 @@ export function createAppRouter(deps: RouterDeps) {
         }),
 
         display: router({
+            // output absent = every output.
             hide: publicProcedure
-                .input(z.object({ value: z.boolean() }))
+                .input(z.object({ value: z.boolean(), output: outputNumber.optional() }))
                 .mutation(({ input }) => {
-                    deps.config.display.hidden = input.value;
+                    deps.config.setHidden(input.output, input.value);
                     deps.config.save();
-                    displayCtrlBus.emit('event', { type: 'hide', value: input.value });
+                    displayCtrlBus.emit('event', { type: 'hide', value: input.value, output: input.output });
                     deps.cloudSync.pushConfig();
                 }),
             clear: publicProcedure
-                .mutation(() => {
-                    displayCtrlBus.emit('event', { type: 'clear' });
+                .input(z.object({ output: outputNumber.optional() }).optional())
+                .mutation(({ input }) => {
+                    displayCtrlBus.emit('event', { type: 'clear', output: input?.output });
                 }),
             // One layout value for one caption output (output 0 = display.*).
             setLayout: publicProcedure
                 .input(z.object({
-                    output: z.number().int().min(0).max(99),
+                    output: outputNumber,
                     key: z.enum(LAYOUT_KEYS),
                     value: z.string().max(200),
                 }))
@@ -106,6 +113,47 @@ export function createAppRouter(deps: RouterDeps) {
                     deps.config.save();
                     displayCtrlBus.emit('event', { type: 'config' });
                     deps.cloudSync.pushConfig();
+                }),
+            // One layout value for every output (the All view).
+            setLayoutAll: publicProcedure
+                .input(z.object({ key: z.enum(LAYOUT_KEYS), value: z.string().max(200) }))
+                .mutation(({ input }) => {
+                    deps.config.setLayoutAll(input.key, input.value);
+                    deps.config.save();
+                    displayCtrlBus.emit('event', { type: 'config' });
+                    deps.cloudSync.pushConfig();
+                }),
+        }),
+
+        outputs: router({
+            add: publicProcedure
+                .input(z.object({ name: outputName }))
+                .mutation(({ input }) => {
+                    const id = deps.config.addOutput(input.name);
+                    saveOutputs();
+                    return { id };
+                }),
+            rename: publicProcedure
+                .input(z.object({ output: outputNumber, name: outputName }))
+                .mutation(({ input }) => {
+                    deps.config.renameOutput(input.output, input.name);
+                    saveOutputs();
+                }),
+            remove: publicProcedure
+                .input(z.object({ output: outputNumber.min(1) }))
+                .mutation(({ input }) => {
+                    deps.config.removeOutput(input.output);
+                    saveOutputs();
+                }),
+        }),
+
+        inputs: router({
+            // Takes effect without a restart: routing reads the config per frame.
+            setGlobal: publicProcedure
+                .input(z.object({ id: z.number().int(), global: z.boolean() }))
+                .mutation(({ input }) => {
+                    deps.config.setGlobal(input.id, input.global);
+                    saveOutputs();
                 }),
         }),
 
@@ -148,49 +196,32 @@ export function createAppRouter(deps: RouterDeps) {
             }),
         }),
 
-        vmix: router({
-            ensureLiveCaptionsInput: publicProcedure.mutation(async () => {
-                try {
-                    const existing = await getInputs();
-                    const found = existing.find(i => i.title === LIVE_CAPTIONS_INPUT_TITLE);
-                    if (found) {
-                        await overlayIn(8, found.key);
-                        return { status: 'exists' as const, title: found.title, key: found.key };
-                    }
-                    const url = `http://127.0.0.1:${deps.config.server.port}/`;
-                    const key = await addBrowserInput(url);
-                    await setInputName(key, LIVE_CAPTIONS_INPUT_TITLE);
-                    await overlayIn(8, key);
-                    return { status: 'created' as const, title: LIVE_CAPTIONS_INPUT_TITLE, key };
-                } catch (err) {
-                    if (err instanceof VmixUnreachableError) {
-                        return { status: 'unreachable' as const, error: err.message };
-                    }
-                    const message = err instanceof Error ? err.message : String(err);
-                    return { status: 'error' as const, error: message };
-                }
-            }),
-        }),
-
+        // output absent = output 0 (the AV Assistant and cloud set output 0).
         youtubeCaptions: router({
             setUrl: publicProcedure
-                .input(z.object({ url: z.string().nullable() }))
+                .input(z.object({ url: z.string().nullable(), output: outputNumber.optional() }))
                 .mutation(({ input }) => {
-                    deps.config.youtubeCaptions.url = input.url && input.url.trim() ? input.url.trim() : null;
+                    const url = input.url && input.url.trim() ? input.url.trim() : null;
+                    deps.config.setYouTube(input.output ?? 0, { url });
                     deps.config.save();
                     deps.youtubeCaptionPusher.reconcile();
                     deps.cloudSync.pushConfig();
                 }),
             setEnabled: publicProcedure
-                .input(z.object({ enabled: z.boolean() }))
+                .input(z.object({ enabled: z.boolean(), output: outputNumber.optional() }))
                 .mutation(({ input }) => {
-                    deps.config.youtubeCaptions.enabled = input.enabled;
+                    deps.config.setYouTube(input.output ?? 0, { enabled: input.enabled });
                     deps.config.save();
                     deps.youtubeCaptionPusher.reconcile();
                     deps.cloudSync.pushConfig();
                 }),
-            pushStatus: publicProcedure.query(() => {
-                return deps.youtubeCaptionPusher.getStatus();
+            pushStatus: publicProcedure
+                .input(z.object({ output: outputNumber.optional() }).optional())
+                .query(({ input }) => {
+                    return deps.youtubeCaptionPusher.getStatus(input?.output ?? 0);
+                }),
+            pushStatusAll: publicProcedure.query(() => {
+                return deps.youtubeCaptionPusher.getAllStatus();
             }),
         }),
 
