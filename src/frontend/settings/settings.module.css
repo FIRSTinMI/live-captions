@@ -505,11 +505,6 @@ body {
 .outputPickerOff select { opacity: 0.45; }
 .iconBtn { padding: 5px 10px; font-size: 15px; line-height: 1; }
 
-.scopeLine {
-    font-size: 12px;
-    color: var(--text-secondary);
-    margin: -12px 0 18px;
-}
 
 /* ── Tables, switch, lines ── */
 .table {

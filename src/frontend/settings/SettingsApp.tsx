@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { trpc } from '../shared/trpc';
 import { AppConfig, PhysicalDevice } from '../shared/types';
-import { inputLabel, inputsForOutput, outputIds, outputName } from '../shared/outputs';
+import { outputIds, outputName } from '../shared/outputs';
 import { useVolumes, ConnectionStatus } from './useVolumes';
 import { CaptionsTab } from './tabs/CaptionsTab';
 import { InputsTab } from './tabs/InputsTab';
@@ -80,13 +80,6 @@ export function SettingsApp() {
     const isLoading = !config || !devicesQuery.data;
     const scoped = TABS.find(t => t.id === activeTab)?.scoped ?? false;
 
-    function scopeLine(c: AppConfig): string {
-        if (selected === 'all') return `All outputs: ${ids.map(id => outputName(c.display, id)).join(', ')}`;
-        const feeding = inputsForOutput(c.transcription.inputs, selected)
-            .map(i => inputLabel(i) + (i.global && (i.output ?? 0) !== selected ? ' (Global)' : ''));
-        return `${outputName(c.display, selected)}: ${feeding.length ? feeding.join(', ') : 'No inputs'}`;
-    }
-
     return (
         <div className={styles.container}>
             <div className={styles.appHeader}>
@@ -152,8 +145,6 @@ export function SettingsApp() {
                             Docs
                         </a>
                     </div>
-
-                    {scoped && <div className={styles.scopeLine}>{scopeLine(config)}</div>}
 
                     {activeTab === 'captions' && (
                         <CaptionsTab config={config} selected={selected} onRefresh={refresh} />
